@@ -1,14 +1,21 @@
 # Kontrak API — Smart Locker
 
-Dokumen ini adalah **kontrak resmi** antara backend server, firmware ESP32 (kontrol solenoid & sensor magnet), dan web (dipakai user lewat scan barcode, dan petugas lewat dashboard).
+Dokumen ini adalah **kontrak integrasi** antara backend, firmware ESP32,
+web pelanggan, dan aplikasi petugas. Ini bukan pengganti spesifikasi kebutuhan
+di [SKPL](SKPL%20Smart%20Locker%20IoT-final.docx).
 
-> ⚠️ Kalau ada perubahan endpoint/format, update dokumen ini DULU sebelum ubah kode, lalu kabari bagian lain. Ini mencegah web, backend, dan firmware saling nggak sinkron.
+Perubahan route atau payload harus memperbarui dokumen ini dan seluruh pemanggil
+terkait dalam perubahan yang sama. Bila dokumentasi dan kode berbeda, tandai
+perbedaannya; jangan menganggap kontrak lama masih berlaku.
 
 Base URL backend: `https://<domain-backend>/api` (hosting internet, bukan LAN lokal)
 
 > Catatan arsitektur: karena backend di-hosting di internet sementara ESP32 ada di jaringan lokal kampus, **arah komunikasi firmware terbalik dari desain awal** — ESP32 yang polling ke backend secara berkala, bukan backend yang memanggil IP ESP32 langsung (lihat bagian 5 & 6).
 >
-> **Update: QR dinamis.** QR di badan locker **tidak lagi statis**. Backend merotasi token per locker secara berkala dan menumpangkannya di response polling firmware (bagian 5), lalu firmware menampilkannya sebagai QR di layar TFT kecil pada locker (lihat `hardware/RAB.xlsx` item 1.12), ganti stiker cetak statis. Halaman web sekarang **membuka kamera & scan QR langsung di dalam web** (bukan lewat kamera bawaan HP membuka link statis). Ini menutup celah sewa jarak jauh — lihat bagian 12.
+> **QR dinamis.** Backend merotasi token per locker dan menyertakan URL web berisi
+> `locker_id` dan token pada response firmware. Firmware menampilkannya di layar
+> TFT. Pelanggan memindai QR menggunakan kamera bawaan HP, yang membuka tautan
+> web; web kemudian memvalidasi token ke backend. Lihat bagian 12.
 >
 > **Update: Firmware Device Auth.** Endpoint firmware (`/poll`, `/report`, `/sync`) memerlukan header `X-Device-Token` — lihat bagian 5.0.
 >
@@ -16,11 +23,12 @@ Base URL backend: `https://<domain-backend>/api` (hosting internet, bukan LAN lo
 
 ---
 
-## 1. Cek Status Locker (dipanggil saat barcode di-scan)
+## 1. Cek Status Locker (setelah tautan QR dibuka)
 
 **`GET /api/lockers/{locker_id}/status?token={token}`**
 
-Dipanggil halaman web setelah berhasil scan QR (bukan lagi saat halaman pertama dibuka lewat link) untuk menentukan tampilan apa yang perlu ditunjukkan ke user.
+Dipanggil halaman web setelah tautan QR dibuka. `locker_id` berasal dari path
+URL web dan `token` dari query string.
 
 `token` wajib dan berasal dari hasil scan QR barusan (lihat bagian 12). Backend validasi token ini masih berlaku untuk locker tersebut sebelum menjawab.
 
@@ -79,7 +87,7 @@ Dipanggil setelah user isi form nama & no HP di halaman hasil scan. **Tidak ada 
 
 Backend akan:
 
-1. Validasi `token` masih berlaku untuk locker ini (menutup celah sewa jarak jauh — lihat bagian 12)
+1. Validasi `token` masih berlaku untuk locker ini (membatasi pemakaian ulang setelah token kedaluwarsa — lihat bagian 12)
 2. Validasi locker masih `empty` (mencegah race condition — lihat bagian 7)
 3. Generate `unique_code` acak (6-8 karakter alfanumerik)
 4. Simpan sesi sewa baru dengan `started_at`
@@ -225,24 +233,25 @@ X-Device-Token: <authToken>
 { "status": "error", "message": "CONTROLLER_NOT_REGISTERED" }
 ```
 
-### 5.1 Polling Biasa
+### 5.1 Polling Lama (Kompatibilitas)
 
 **`GET /api/firmware/{locker_controller_id}/poll`**
 
-Dipanggil **ESP32**, bukan sebaliknya. Setiap unit controller (menangani hingga 4 locker) memanggil endpoint ini secara berkala (**interval 2 detik**) untuk mengecek apakah ada perintah buka yang perlu dieksekusi.
+Endpoint ini dipertahankan untuk firmware lama. Firmware aktif menggunakan
+`POST /sync` (bagian 6b) untuk mengirim status dan menerima perintah dalam satu
+request. `GET /poll` hanya mengambil perintah dan URL QR.
 
-Response juga membawa `qr_tokens` — token QR terbaru untuk tiap locker di unit ini, supaya firmware bisa merender ulang QR di layar TFT-nya (lihat bagian 12). Field ini selalu ada di setiap response poll, terlepas dari ada/tidaknya `commands`.
+Response membawa `qr_tokens` berupa URL web lengkap untuk tiap locker, bukan
+token pendek. Firmware menampilkan URL ini sebagai QR di layar TFT.
 
-**Contoh response — ada perintah untuk locker index 2 (200):**
+**Contoh response — ada perintah untuk locker index 1 (200):**
 
 ```json
 {
-  "commands": [{ "locker_index": 2, "action": "unlock", "pulse_hold": true }],
+  "commands": [{ "locker_index": 1, "action": "unlock", "pulse_hold": true }],
   "qr_tokens": {
-    "0": "7c1e9a",
-    "1": "b04f2d",
-    "2": "9f3a1c",
-    "3": "e21a88"
+    "0": "https://<domain-web>/locker_01?token=7c1e9a",
+    "1": "https://<domain-web>/locker_02?token=b04f2d"
   }
 }
 ```
@@ -255,10 +264,8 @@ Response juga membawa `qr_tokens` — token QR terbaru untuk tiap locker di unit
 {
   "commands": [],
   "qr_tokens": {
-    "0": "7c1e9a",
-    "1": "b04f2d",
-    "2": "9f3a1c",
-    "3": "e21a88"
+    "0": "https://<domain-web>/locker_01?token=7c1e9a",
+    "1": "https://<domain-web>/locker_02?token=b04f2d"
   }
 }
 ```
@@ -291,11 +298,13 @@ Saat backend menerima `event: "closed"`:
 
 ---
 
-## 6b. Firmware Sync — Gabungan Poll + Report (Rekomendasi)
+## 6b. Firmware Sync — Endpoint Utama
 
 **`POST /api/firmware/{locker_controller_id}/sync`**
 
-Endpoint alternatif yang **menggabungkan `/poll` dan `/report` menjadi satu request**. ESP32 mengirim state pintu + solenoid setiap 2 detik, dan backend mendeteksi transisi pintu sendiri dengan cara membandingkan dengan state sebelumnya (disimpan di memori).
+Endpoint utama firmware yang **menggabungkan `/poll` dan `/report` menjadi satu
+request**. Kode firmware mengirim state pintu + solenoid secara berkala, dan
+backend mendeteksi transisi pintu dengan membandingkan state sebelumnya.
 
 Setiap `/sync` yang berhasil memperbarui `lastSeenAt` pada dokumen controller.
 Nilai tersebut dipakai oleh `GET /api/admin/devices/status` untuk menghitung
@@ -333,10 +342,8 @@ Memerlukan header `X-Device-Token` (lihat bagian 5.0).
 {
   "commands": [],
   "qr_tokens": {
-    "0": "9f3a1c",
-    "1": "7c1e9a",
-    "2": "b04f2d",
-    "3": "e21a88"
+    "0": "https://<domain-web>/locker_01?token=9f3a1c",
+    "1": "https://<domain-web>/locker_02?token=7c1e9a"
   }
 }
 ```
@@ -347,9 +354,10 @@ Memerlukan header `X-Device-Token` (lihat bagian 5.0).
 2. Saat request baru masuk, backend bandingkan `door_open`:
    - `false → true` = pintu baru terbuka → log saja
    - `true → false` = pintu baru tertutup → jalankan logic `closed` (sama seperti `/report`)
-3. Response berisi `commands` + `qr_tokens`, sama seperti `/poll`.
+3. Response berisi `commands` + `qr_tokens` berupa URL web lengkap.
 
-**Catatan:** Endpoint `/poll` dan `/report` lama **tetap berfungsi** untuk backward compatibility.
+**Catatan:** Endpoint `/poll` dan `/report` tetap tersedia untuk kompatibilitas,
+namun bukan jalur integrasi firmware utama.
 
 ---
 
@@ -450,6 +458,7 @@ Endpoint yang diproteksi JWT:
 - `POST /api/admin/lockers/{locker_id}/resolve`
 - `POST /api/admin/lockers/{locker_id}/emergency-open` (role `admin` atau `petugas`)
 - `GET /api/admin/reports/rentals` (khusus role `admin`)
+- `POST /api/admin/register-device` (khusus role `petugas`)
 - `POST /api/admin/unregister-device` (role apa saja)
 
 ### 10.3 Dashboard Status Locker
@@ -600,12 +609,22 @@ Memvalidasi sesi aktif, mencatat alasan dan petugas di koleksi `audit_logs`, lal
 
 ### 10.5 Register Device Notifikasi
 
-**`POST /api/admin/register-device`** — **tanpa JWT** (dipanggil saat first-time setup)
+**`POST /api/admin/register-device`** — butuh JWT dengan role `petugas`.
+Dipanggil setelah petugas berhasil login dan saat token FCM diperbarui.
+Perubahan ini sudah diterapkan pada kode sumber di repositori; deployment
+production belum diverifikasi dalam pembaruan dokumentasi ini.
+
+```http
+Authorization: Bearer <token_dari_login>
+```
 
 | Field        | Tipe   | Keterangan                                            |
 | ------------ | ------ | ----------------------------------------------------- |
 | `fcm_token`  | string | Token push notification dari Firebase Cloud Messaging |
 | `petugas_id` | string | Identitas petugas (nama/NIP)                          |
+
+Tanpa JWT atau JWT tidak valid menghasilkan `401`; role selain `petugas`
+menghasilkan `403`.
 
 **Contoh response (200):**
 
@@ -682,7 +701,7 @@ Catatan:
 - **Accordion:** setiap pengiriman untuk locker yang sama memakai `android.notification.tag = locker_{id}` — **tag inilah yang membuat notif baru menggantikan notif lama di system tray** (body ter-update, durasi bertambah). `collapseKey = locker_{id}` hanya menggabungkan pesan yang belum terkirim ke device; di iOS dipakai `apns-collapse-id = locker_{id}`. 1 locker = 1 slot notifikasi.
 - **Throttle:** `REMINDER_THROTTLE_MS` = 50 detik per locker, sengaja lebih kecil dari interval scheduler 60 detik supaya jitter latency Firestore tidak membuat reminder ter-skip satu tick (efektif jadi tiap 2 menit). State throttle disimpan di memori, di-reset saat locker di-resolve (`resetCooldown()`), dan timestamp hanya diperbarui kalau minimal 1 device berhasil menerima. Menggantikan cooldown 10 menit pada desain sebelumnya.
 - **Berhenti otomatis:** status locker dicek sebelum tiap pengiriman; kalau sudah bukan `needs_attention` (mis. setelah di-resolve), pengiriman di-skip.
-- **Prioritas:** notif awal dan catch-up memakai prioritas tinggi (`android.priority = "high"`, `apns-priority = 10`); reminder memakai prioritas normal (`"normal"`, `apns-priority = 5`). **TTL:** target desain 30 menit (lihat `docs/DESAIN_NOTIFIKASI.md`), tetapi kode saat ini memakai 1 jam — belum disamakan.
+- **Prioritas:** notif awal dan catch-up memakai prioritas tinggi (`android.priority = "high"`, `apns-priority = 10`); reminder memakai prioritas normal (`"normal"`, `apns-priority = 5`). **TTL:** target desain 30 menit (lihat [desain notifikasi](backend/DESAIN_NOTIFIKASI.md)), tetapi kode saat ini memakai 1 jam — belum disamakan.
 
 ### 10.8 Unregister Device Notifikasi
 
@@ -745,21 +764,25 @@ Menghapus FCM token device dari database saat petugas logout. Dipanggil app Flut
 
 ## 12. QR Dinamis & Validasi Token
 
-**Kenapa perlu:** kalau QR/link statis, siapa pun yang pernah lihat/menyimpan link-nya bisa buka & "sewa" locker dari jarak jauh — solenoid tetap benar-benar terbuka meski tidak ada orang di depan locker, dan karena tidak ada yang membuka/menutup pintu, locker itu akan timeout jadi `needs_attention` (bagian 9) sia-sia. Kalau pola link ke-4 locker diketahui, ini bisa dipakai melumpuhkan seluruh sistem dari jarak jauh.
+**Tujuan:** QR dinamis membatasi waktu penggunaan token yang terlihat pada
+layar. Ini mengurangi masa berlaku ulang tautan yang disalin, tetapi tidak
+membuktikan bahwa pemindai berada secara fisik di depan locker dan tidak
+menghilangkan seluruh risiko penyalahgunaan.
 
 **Cara kerja:**
 
 1. Selama locker berstatus `empty`, backend generate token acak pendek per locker dan **merotasinya tiap 5 detik** (in-memory, tanpa write ke Firestore — untuk hemat quota)
 2. Begitu locker berpindah ke `occupied` (ada yang berhasil sewa), backend **membekukan token itu** — tidak dirotasi lagi selama sesi berjalan, supaya QR yang ditampilkan tetap sama saat user yang sama scan ulang untuk ambil barang (bagian 3). Token kembali dirotasi begitu sesi selesai dan locker balik `empty`
-3. Token (baik yang sedang rotasi maupun yang dibekukan) dikirim ke firmware lewat `qr_tokens` di response polling (bagian 5 atau 6b) — tidak perlu koneksi baru, menumpang mekanisme polling yang sudah ada
-4. Firmware merender token jadi QR di layar TFT IPS 1.3" yang ditempel di badan locker (`hardware/RAB.xlsx` item 1.12) — ganti stiker cetak statis
-5. Isi QR: string pendek `{locker_id}.{token}`, contoh: `locker_02.9f3a1c`
-6. Web (halaman awal, bukan hasil buka link) langsung membuka kamera & scan QR ini di dalam halaman itu sendiri (pakai library scan QR di browser)
-7. Hasil scan (`locker_id` + `token`) dikirim ke `GET /status` dan `POST /rent` (lihat bagian 1 & 2) — backend menolak kalau token sudah tidak berlaku untuk locker tersebut
+3. URL web lengkap (domain dari `WEB_BASE_URL`, path locker, dan query
+   `token`) dikirim ke firmware dalam `qr_tokens` pada response `/sync`.
+4. Firmware menampilkan URL sebagai QR di layar TFT.
+5. Kamera bawaan HP membaca QR dan membuka tautan. Web memperoleh
+   `locker_id` dari path dan `token` dari query string, lalu memanggil
+   `GET /status` dan `POST /rent` (bagian 1 dan 2).
 
 **Masa berlaku token — dipisah dari interval tampilan:**
 
-- **Interval tampilan di layar locker:** 5 detik (locker `empty`) — ini yang membuat "curi lihat dari jauh" sempit jendelanya
+- **Interval rotasi token saat locker kosong:** 5 detik.
 - **Masa berlaku token di sisi backend (untuk validasi `/status` & `/rent`): 60 detik** sejak token itu di-generate — supaya user yang baru saja scan tetap punya waktu wajar mengisi form nama & no HP, walau tampilan di layar locker sudah berganti beberapa detik berikutnya. Backend menyimpan histori singkat token per locker (bukan cuma token yang sedang tampil) supaya validasi 60 detik ini bisa jalan.
 - Untuk locker `occupied`, tidak relevan — token sudah dibekukan sampai sesi selesai.
 
@@ -796,11 +819,11 @@ Backend menjalankan beberapa job berkala:
 
 ---
 
-## Keputusan Final Tim
+## Keputusan dan Status
 
 - [x] Tidak ada akun permanen — cukup nama & no HP per sesi
 - [x] Kode unik ditampilkan 1x, disimpan sendiri oleh user (dengan tombol copy)
-- [x] QR dinamis (bukan stiker statis) — token dirotasi tiap 5 detik saat locker kosong, dibekukan saat occupied, ditampilkan lewat layar TFT di locker, di-scan langsung di dalam web (bagian 12)
+- [x] QR dinamis — URL ditampilkan di TFT; kamera bawaan HP membuka tautan web. Bukan pemindai kamera di dalam web (bagian 12).
 - [x] Masa berlaku token QR untuk validasi form sewa: 60 detik (terpisah dari interval tampilan 5 detik)
 - [x] Arah komunikasi firmware: ESP32 polling ke backend (bukan backend memanggil IP ESP32), karena backend di-hosting di internet
 - [x] Pilihan "Buka & Lanjut Sewa" vs "Ambil Barang & Akhiri Sewa" saat kode unik dimasukkan
@@ -811,10 +834,10 @@ Backend menjalankan beberapa job berkala:
 - [x] Rate limit percobaan kode salah: maksimal 5x per 10 menit, lock 5 menit (HTTP 429)
 - [x] Push notification via FCM saat locker `needs_attention`
 - [x] Reminder berkala tiap 60 detik (accordion, silent) sampai locker di-resolve — menggantikan cooldown 10 menit
-- [x] Catch-up notifikasi saat petugas login (`register-device`) untuk locker `needs_attention` yang terlewat
+- [x] Catch-up notifikasi saat petugas login (`register-device`, JWT role `petugas`) untuk locker `needs_attention` yang terlewat
 - [x] Unregister FCM token saat logout (`POST /api/admin/unregister-device`)
 - [x] Device auth token untuk endpoint firmware (`/poll`, `/report`, `/sync`)
 - [x] Token QR disimpan **in-memory** untuk hemat Firestore quota
-- [x] Endpoint `/sync` sebagai alternatif `/poll` + `/report` (1 request gabungan)
+- [x] Endpoint `/sync` sebagai jalur utama firmware; `/poll` dan `/report` tersedia untuk kompatibilitas
 - [ ] Interval polling firmware final (draft: 2 detik) — **perlu dikonfirmasi tim saat uji coba nyata**
 - [ ] Mekanisme pembayaran (rencana masa depan, di luar sesi diakhiri) — **belum didesain, di luar scope prototipe kampus**

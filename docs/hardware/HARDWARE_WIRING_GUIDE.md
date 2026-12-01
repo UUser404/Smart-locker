@@ -7,10 +7,11 @@ hardware. Ikuti urutan dari bench test sampai full assembly.
 - **Konsumen:** ESP32 firmware (Galuh)
 - **Target:** **2 locker** (locker_01, locker_02), 1 ESP32 controller
 
-> **Catatan revisi:** Prototype final menggunakan **2 locker**. Firmware
-> tetap support hingga 4 locker di level arsitektur (array pin sudah
-> disiapkan), tapi yang diaktifkan via `ACTIVE_LOCKERS 2`. Pin index
-> 2-3 tidak dipakai — biarkan kosong.
+> **Catatan lingkup:** target prototipe adalah **2 locker** (`locker_01`,
+> `locker_02`); firmware mendukung hingga 4 locker pada level arsitektur.
+> Konfigurasi pada checkout saat ini mengaktifkan `ACTIVE_LOCKERS 1`, dan
+> hasil uji TFT sebelumnya hanya menunjukkan satu layar. Jangan menyatakan
+> kedua locker aktif sebelum konfigurasi dan rakitan fisik diverifikasi.
 
 > **Update 15 Okt 2026 (hasil bench test TFT):** modul TFT yang dipakai bench
 > test adalah ST7789 **7 pin tanpa pin CS**. Layar baru merespons dengan
@@ -274,7 +275,7 @@ Kalau 4 test di atas lulus, baru lanjut Fase B.
 
 ### Fase C: Integration Test
 
-9. Upload firmware production (`ACTIVE_LOCKERS 2`, `ENABLE_TFT true`, `ENABLE_DOOR_SENSOR true`).
+9. Sebelum upload, samakan `ACTIVE_LOCKERS` dengan jumlah locker fisik dan pastikan konfigurasi TFT cocok dengan wiring. Checkout saat ini mengaktifkan satu locker dan menonaktifkan TFT pada mode production; verifikasi konfigurasi serta uji kedua layar sebelum mengaktifkan dua locker.
 10. Test per locker: rent → buka → tutup → kode unik → akhiri.
 11. Test race condition (2 locker sekaligus).
 12. Test timeout (pintu dibiarkan terbuka >2 menit).
@@ -382,8 +383,8 @@ orientasi sensor.
 ## 8. Referensi
 
 - **Firmware config:** `firmware/smart-locker/src/config.h`
-- **Backend API:** `docs/API.md`
-- **Firmware docs:** `firmware/smart_locker_firmware_documentation.md`
+- **Backend API:** [`../API.md`](../API.md)
+- **Firmware docs:** [`../firmware/smart_locker_firmware_documentation.md`](../firmware/smart_locker_firmware_documentation.md)
 - **Datasheet:**
   - ESP32: Espressif ESP32 Series Datasheet
   - ST7789: Sitronix ST7789 datasheet

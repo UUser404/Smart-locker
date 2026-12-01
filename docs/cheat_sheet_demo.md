@@ -19,13 +19,17 @@
 
 | Username | Password | Role | Untuk |
 |---|---|---|---|
-| `admin` | `admin123` | admin | Akses reports, resolve locker |
-| `petugas1` | `petugas123` | petugas | Akses dashboard locker, resolve |
+| Buat/ambil dari pengelola demo | Jangan disimpan di repositori | admin | Akses reports, resolve locker |
+| Buat/ambil dari pengelola demo | Jangan disimpan di repositori | petugas | Akses dashboard locker, resolve |
+
+Jangan menaruh username/password aktif, token, atau kredensial deployment di
+cheat sheet yang dibagikan atau di-commit. Kredensial yang pernah tercatat
+di riwayat repositori perlu dirotasi oleh pengelola sistem.
 
 ### Device Token (Firmware)
-`70cd4fbd2fd930b1844d7dcff3bb9270`
+Diambil dari konfigurasi rahasia controller yang dikelola oleh pengelola sistem.
 
-Header: `X-Device-Token: 70cd4fbd2fd930b1844d7dcff3bb9270`
+Header: `X-Device-Token: <DEVICE_TOKEN>`
 
 ---
 
@@ -79,7 +83,7 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
      ```json
      {
        "username": "admin",
-       "password": "admin123"
+       "password": "<PASSWORD_DARI_PENGELOLA_DEMO>"
      }
      ```
   2. Copy token dari response.

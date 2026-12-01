@@ -5,6 +5,11 @@ Firmware ESP32 untuk sistem Smart Locker IoT. Berkomunikasi dengan backend Expre
 > **Update terakhir: 22 Oktober 2026** — QR tampil di TFT (dummy dan token backend), bench test limit switch + debounce, revisi `main.cpp` / `door_sensor.cpp` / `tft_render.cpp`.
 > Bagian bertanda 🔧 atau ⏳ **belum diuji di hardware**.
 
+> **Pembaruan 1 Desember 2026:** konfigurasi firmware pada checkout saat ini
+> mengaktifkan satu locker. Hasil uji yang tercatat hanya membuktikan satu QR
+> TFT tampil; status operasi dua locker harus diverifikasi sebelum dinyatakan
+> aktif. Catatan hasil uji 22 Oktober di bawah tetap merupakan snapshot lama.
+
 ## Status Saat Ini
 
 | Komponen         | Status                         | Keterangan                                                                                                                                                |
@@ -85,8 +90,8 @@ Wiring bench (1 layar):
 
 ## Skala & Konfigurasi
 
-- Skala prototype = **2 locker** (lihat `DOKUMENTASI_PROGRESS_BACKEND.md` dan wiring guide).
-- `config.h` terakhir dicek (22 Okt): `BUILD_MODE_DEVELOPMENT` → `ACTIVE_LOCKERS 1`, `ENABLE_TFT false`, `ENABLE_DOOR_SENSOR false`; `BUILD_MODE_PRODUCTION` → `ACTIVE_LOCKERS 2`. **`ACTIVE_LOCKERS` harus sama dengan jumlah layar yang terpasang** (dengan 2 dan satu layar, layar kosong).
+- Skala prototype = **2 locker** (lihat [rekap progress](../status/DOKUMENTASI_PROGRESS_BACKEND.md) dan [panduan wiring](../hardware/HARDWARE_WIRING_GUIDE.md)).
+- Konfigurasi `config.h` pada checkout (1 Des): `BUILD_MODE` memilih `BUILD_MODE_DEVELOPMENT`; development mengaktifkan 1 locker, TFT, dan sensor pintu. Production juga mengaktifkan 1 locker, menonaktifkan TFT, dan mengaktifkan sensor pintu. Ini belum membuktikan konfigurasi production sesuai rakitan; verifikasi sebelum deploy. **`ACTIVE_LOCKERS` harus sama dengan jumlah locker dan layar yang benar-benar terpasang.**
 - Untuk menguji TFT lewat firmware penuh: `ENABLE_TFT true`, `ENABLE_DOOR_SENSOR false`, `ACTIVE_LOCKERS 1`. Untuk menambah limit switch: `ENABLE_DOOR_SENSOR true`.
 
 ## Hardware Target
@@ -213,7 +218,7 @@ pio device monitor -b 115200    # Serial Monitor
 - **Transition detection:** Backend mendeteksi transisi pintu dari perubahan state antar-sync (lihat `openLatch` untuk kasus buka-tutup cepat)
 - **Watchdog:** `WDT_TIMEOUT_SEC 30`. Request HTTPS saat backend cold start bisa memblokir lebih lama dari itu.
 - **Auto-lock** berjalan tiap iterasi loop, tetapi tidak berjalan saat `backend_sync` sedang memblokir.
-- **Sumber token QR:** di firmware penuh, token berasal dari respons `/sync` (`qr_tokens`), dibangkitkan dan dirotasi **di memori backend** (bukan dari Firestore, bukan dummy). Token dummy (`abc123`, `tok0001`, dst.) hanya ada di `bench_test.cpp` (env `bench`). Cara memverifikasi: pindai QR di layar lalu cocokkan dengan baris Serial `[TFT] Locker N render QR: locker_0X.<token>`; kirim token itu ke `GET /api/lockers/locker_01/status?token=<token>`: valid → 200 `{locker_id, status}`; token palsu atau lebih dari sekitar 60 detik → 400 `TOKEN_EXPIRED`.
+- **Sumber QR:** firmware menerima URL web lengkap pada `qr_tokens` dari `/sync`; backend membangkitkan dan merotasi token di memori. Token dummy hanya digunakan pada environment `bench`. Untuk verifikasi, pindai QR dengan kamera bawaan HP dan pastikan tautan memuat path locker serta query `token`; status dapat dicek lewat `GET /api/lockers/{locker_id}/status?token={token}`.
 
 ## Endpoint Firmware: /sync
 

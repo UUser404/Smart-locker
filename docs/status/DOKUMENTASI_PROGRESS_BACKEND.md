@@ -2,13 +2,20 @@
 
 > Dokumen ini merangkum apa yang sudah dikerjakan untuk sisi **backend server (Express + Firestore)**, **hosting (Render.com)**, dan **firmware ESP32** dari project Smart Locker IoT, dari awal sampai sesi kerja terakhir. Simpan sebagai catatan lanjutan untuk sesi berikutnya.
 
+> **Pembaruan 1 Desember 2026:** `POST /api/admin/register-device` kini wajib
+> JWT dengan role `petugas`, sesuai keputusan tim; keterangan autentikasi lama
+> pada snapshot ini sudah digantikan. Perubahan kode belum diverifikasi di
+> deployment production. Snapshot ini menyebut dua locker aktif, tetapi
+> konfigurasi pada checkout saat ini mengaktifkan satu locker. Untuk kontrak
+> yang berlaku, lihat [API](../API.md) dan verifikasi rakitan sebelum demo.
+
 ---
 
 ## 1. Ringkasan Proyek
 
 Smart Locker adalah sistem penyewaan locker otomatis berbasis QR dinamis dan web (tanpa akun permanen), dengan sisi internal berupa app Flutter untuk Petugas Keamanan & Kebersihan.
 
-**Skala prototype:** **2 locker** (`locker_01`, `locker_02`) dalam 1 unit lemari 2 pintu, dikendalikan 1 unit ESP32. Firmware tetap mendukung hingga 4 locker di level arsitektur (array pin sudah disiapkan), tapi `ACTIVE_LOCKERS` di-set 2.
+**Target prototype:** **2 locker** (`locker_01`, `locker_02`) dalam 1 unit lemari 2 pintu, dikendalikan 1 unit ESP32. Pernyataan pada snapshot ini bahwa `ACTIVE_LOCKERS` bernilai 2 sudah tidak sesuai dengan konfigurasi checkout saat ini; lihat pembaruan di atas.
 
 Backend server berperan sebagai **single source of truth** untuk:
 
@@ -34,13 +41,13 @@ Firmware ESP32 bertugas:
 
 Dokumen sumber lengkap (sudah ada sebelumnya, tidak diulang di sini):
 
-- `docs/API.md` — kontrak resmi endpoint
-- `docs/DESAIN_NOTIFIKASI.md` — desain notifikasi (tingkat, jenis peringatan, channel)
-- `docs/DEVELOPMENT_GUIDE.md` — konsep, 5W1H, arsitektur, RAB
-- `docs/SKPL Smart Locker IoT-final.docx` — SKPL resmi
-- `DOKUMENTASI_PROGRESS.md` — progress app Flutter petugas (sisi Reza)
-- `firmware/smart_locker_firmware_documentation.md` — detail firmware
-- `firmware/HARDWARE_WIRING_GUIDE.md` — panduan wiring untuk tim hardware
+- `../API.md` — kontrak API terkini
+- `../backend/DESAIN_NOTIFIKASI.md` — desain notifikasi (tingkat, jenis peringatan, channel)
+- `../architecture/DEVELOPMENT_GUIDE.md` — konsep, 5W1H, arsitektur, RAB
+- `../SKPL Smart Locker IoT-final.docx` — SKPL resmi
+- `../app/DOKUMENTASI_PROGRESS.md` — progress app Flutter petugas
+- `../firmware/smart_locker_firmware_documentation.md` — detail firmware
+- `../hardware/HARDWARE_WIRING_GUIDE.md` — panduan wiring untuk tim hardware
 
 ---
 
@@ -99,7 +106,7 @@ Semua endpoint di bawah ini sudah live di production dan sudah ditest.
 | `/api/auth/login`                | POST   | Login petugas/admin                          | -          | ✅                 |
 | `/api/admin/lockers`             | GET    | List semua locker + status                   | Bearer JWT | ✅                 |
 | `/api/admin/lockers/:id/resolve` | POST   | Resolve locker `needs_attention` → `empty`   | Bearer JWT | ✅                 |
-| `/api/admin/register-device`     | POST   | Daftarkan FCM token petugas (+ catch-up)     | -          | ✅                 |
+| `/api/admin/register-device`     | POST   | Daftarkan FCM token petugas (+ catch-up)     | Bearer JWT (petugas) | ✅                 |
 | `/api/admin/unregister-device`   | POST   | Hapus FCM token petugas saat logout (Fase 7) | Bearer JWT | ⏳ menunggu deploy |
 
 ### Batch 4 — Rate Limiter + FCM
@@ -325,7 +332,7 @@ backend-express/
    ```
 
    - `seed.js`: 2 locker dengan token valid 1 jam
-   - `seedPetugas.js`: akun `admin/admin123` dan `petugas1/petugas123`
+   - `seedPetugas.js`: seed akun admin dan petugas; kredensial dikelola di luar dokumentasi
    - `seedController.js`: device auth token untuk `esp32_01`
 
 5. Jalankan server:
@@ -338,8 +345,8 @@ backend-express/
 
 | Username   | Password     | Role    |
 | ---------- | ------------ | ------- |
-| `admin`    | `admin123`   | admin   |
-| `petugas1` | `petugas123` | petugas |
+| Disediakan pengelola sistem | Tidak disimpan di repositori | admin   |
+| Disediakan pengelola sistem | Tidak disimpan di repositori | petugas |
 
 ⚠️ Ganti password ini di production sebelum demo.
 
@@ -460,7 +467,7 @@ Histori masalah & solusinya:
 - ☑ `event_reporter` — terintegrasi ke `/sync` (`report_door_event()` tidak dipakai di alur utama)
 - ☑ `tft_render` — **22 Okt:** QR tampil di hardware asli (SPI mode 3, RES GPIO 5; QR digambar tanpa `startWrite()` di luar loop `fillRect`). Token dari backend tampil di firmware penuh (`ACTIVE_LOCKERS 1`)
 - ◐ `main.cpp` — **22 Okt:** firmware penuh jalan (WiFi + `/sync` + QR dari backend di TFT). Auto-lock, `openLatch`, `forceSync` dan jalur pintu belum terverifikasi lewat backend; Serial kini mencetak `[Door]` dan `door0 terkirim`
-- ☑ `config.h` di-set untuk 2 locker (`ACTIVE_LOCKERS 2` di production mode)
+- ☑ Snapshot historis mencatat target 2 locker; konfigurasi aktual pada checkout di kedua mode mengaktifkan 1 locker
 
 ### App Petugas (Reza):
 
@@ -518,7 +525,7 @@ Histori masalah & solusinya:
   - (`CS=14/DC=21` dan `CS=33/DC=22` idle untuk `locker_03/04`)
   - **Update 15 Okt (bench test 1 layar):** modul TFT yang dipakai 7 pin **tanpa CS** → wajib **SPI mode 3** dan **RES ke GPIO 5**. Pin CS di atas hanya berlaku untuk modul yang punya pin CS. Untuk 2 layar tanpa CS perlu keputusan (belum diuji).
 - Solenoid 12V fail-secure × 2 + adaptor 12V ≥2A + diode flyback
-- Detail wiring lengkap: lihat `firmware/HARDWARE_WIRING_GUIDE.md`
+- Detail wiring lengkap: lihat `../hardware/HARDWARE_WIRING_GUIDE.md`
 
 ### 2. Integrasi FCM di App Flutter (Reza) — **DONE**
 
@@ -531,14 +538,14 @@ Histori masalah & solusinya:
 
 ### 3. Production Hardening
 
-- □ Ganti password default `admin/admin123` dan `petugas1/petugas123`
+- □ Pastikan kredensial demo telah diganti dan tidak dicatat dalam repositori
 - □ Set `ENABLE_TFT true` dan `ENABLE_DOOR_SENSOR true` di firmware production
 - □ Set `BUILD_MODE_PRODUCTION` di firmware
 - □ Audit `JWT_SECRET` (harus random)
 
 ### 4. Anti Alarm Fatigue — Sudah Diimplementasi
 
-Collapse key per `locker_id`, TTL (target 30 menit, kode saat ini 1 jam), dan prioritas high sudah jalan (Fase 6). Cooldown 10 menit sudah diganti reminder berkala 60 detik yang silent (Fase 7). Detail ada di `docs/DESAIN_NOTIFIKASI.md`.
+Collapse key per `locker_id`, TTL (target 30 menit, kode saat ini 1 jam), dan prioritas high sudah jalan (Fase 6). Cooldown 10 menit sudah diganti reminder berkala 60 detik yang silent (Fase 7). Detail ada di `../backend/DESAIN_NOTIFIKASI.md`.
 
 ---
 
@@ -548,10 +555,10 @@ Collapse key per `locker_id`, TTL (target 30 menit, kode saat ini 1 jam), dan pr
 - `serviceAccountKey.json` tidak ada di GitHub — generate ulang dari Firebase Console.
 - Auto-deploy Render belum aktif — pakai manual deploy.
 - Token QR di production seed berlaku 1 jam — untuk testing, bukan spec final (spec: 60 detik).
-- `docs/API.md` adalah kontrak resmi — setiap perubahan endpoint, update dokumen dulu.
+- `../API.md` adalah kontrak API — perbarui dokumen dan pemanggil terkait dalam perubahan yang sama.
 - Firmware dan backend harus sinkron — kalau ganti endpoint firmware, update `config.h` juga.
 - Skala prototype = 2 locker — semua dokumentasi dan kode harus konsisten dengan angka ini.
-- Env PlatformIO: `esp32dev` (firmware penuh), `bench` (tes TFT dengan library), `rawtft` (tes TFT mentah, SPI mode 3). Detail di `firmware/smart_locker_firmware_documentation.md`.
+- Env PlatformIO: `esp32dev` (firmware penuh), `bench` (tes TFT dengan library), `rawtft` (tes TFT mentah, SPI mode 3). Detail di `../firmware/smart_locker_firmware_documentation.md`.
 - Deploy Fase 7 (route `/unregister-device` + service reminder/catch-up) wajib **Clear build cache & deploy** di Render — kalau tidak, route baru balas 404 HTML.
 - App Flutter butuh `flutter clean && flutter pub get && flutter run` setelah Fase 7 (tambah `flutter_local_notifications`).
 - Pengujian hardware berjalan bertahap: TFT dulu (mentah → library → QR), lalu limit switch, lalu relay/solenoid. Per 22 Okt: TFT ✅, limit switch (bench) ✅, relay/solenoid ⏳.
@@ -567,10 +574,10 @@ Collapse key per `locker_id`, TTL (target 30 menit, kode saat ini 1 jam), dan pr
 - **Production URL:** [https://smart-locker-backend-a2ck.onrender.com](https://smart-locker-backend-a2ck.onrender.com)
 - **Dashboard Render:** [https://dashboard.render.com](https://dashboard.render.com)
 - **Firebase Console:** [https://console.firebase.google.com/project/smart-locker-project-45bac](https://console.firebase.google.com/project/smart-locker-project-45bac)
-- **Kontrak API:** `docs/API.md`
-- **SKPL:** `docs/SKPL Smart Locker IoT-final.docx`
-- **Firmware docs:** `firmware/smart_locker_firmware_documentation.md`
-- **Wiring guide:** `firmware/HARDWARE_WIRING_GUIDE.md`
+- **Kontrak API:** `../API.md`
+- **SKPL:** `../SKPL Smart Locker IoT-final.docx`
+- **Firmware docs:** `../firmware/smart_locker_firmware_documentation.md`
+- **Wiring guide:** `../hardware/HARDWARE_WIRING_GUIDE.md`
 
 ---
 
@@ -608,7 +615,7 @@ Collapse key per `locker_id`, TTL (target 30 menit, kode saat ini 1 jam), dan pr
 
 | Section            | Yang diubah                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| 1. Ringkasan       | Tambah referensi `docs/DESAIN_NOTIFIKASI.md`                                                                  |
+| 1. Ringkasan       | Tambah referensi `../backend/DESAIN_NOTIFIKASI.md`                                                            |
 | 3. Batch 3 / 4     | Tambah `unregister-device`; catatan catch-up di `register-device`; `fcmService` kini 3 jenis kiriman          |
 | 3. Fase 6          | Dipindah ke bawah Fase 5 (sebelumnya terselip di tengah Fase 5); cooldown 10 menit ditandai digantikan Fase 7 |
 | 3. Fase 7 (baru)   | Reminder berkala 60 detik, catch-up saat login, unregister saat logout                                        |

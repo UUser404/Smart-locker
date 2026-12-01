@@ -298,50 +298,55 @@ router.post(
 );
 
 // ============================================================
-// POST /api/admin/register-device — tanpa auth (first-time)
+// POST /api/admin/register-device — petugas terautentikasi
 // Setelah register sukses, kirim catch-up notif untuk locker
 // needs_attention yang mungkin terlewat.
 // ============================================================
-router.post("/register-device", async (req, res) => {
-    const {
-        fcm_token,
-        petugas_id
-    } = req.body;
+router.post(
+    "/register-device",
+    requireAuth,
+    requireRole("petugas"),
+    async (req, res) => {
+        const {
+            fcm_token,
+            petugas_id
+        } = req.body;
 
-    if (!fcm_token || !petugas_id) {
-        return res
-            .status(400)
-            .json({
-                status: "error",
-                message: "Data kurang lengkap"
+        if (!fcm_token || !petugas_id) {
+            return res
+                .status(400)
+                .json({
+                    status: "error",
+                    message: "Data kurang lengkap"
+                });
+        }
+
+        try {
+            await db.collection("petugas_devices").doc(fcm_token).set({
+                fcmToken: fcm_token,
+                petugasId: petugas_id,
+                registeredAt: new Date(),
             });
+
+            // Catch-up: kirim notif untuk locker needs_attention yang
+            // mungkin terlewat selama device offline / logout.
+            // Fire-and-forget — jangan blok response.
+            catchUpForDevice(fcm_token).catch((err) => {
+                console.error("[catchup] error:", err.message);
+            });
+
+            return res.status(200).json({
+                status: "ok"
+            });
+        } catch (err) {
+            console.error(err);
+            return res.status(500).json({
+                status: "error",
+                message: "SERVER_ERROR"
+            });
+        }
     }
-
-    try {
-        await db.collection("petugas_devices").doc(fcm_token).set({
-            fcmToken: fcm_token,
-            petugasId: petugas_id,
-            registeredAt: new Date(),
-        });
-
-        // Catch-up: kirim notif untuk locker needs_attention yang
-        // mungkin terlewat selama device offline / logout.
-        // Fire-and-forget — jangan blok response.
-        catchUpForDevice(fcm_token).catch((err) => {
-            console.error("[catchup] error:", err.message);
-        });
-
-        return res.status(200).json({
-            status: "ok"
-        });
-    } catch (err) {
-        console.error(err);
-        return res.status(500).json({
-            status: "error",
-            message: "SERVER_ERROR"
-        });
-    }
-});
+);
 
 // ============================================================
 // POST /api/admin/unregister-device — hapus token saat logout
