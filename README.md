@@ -1,7 +1,7 @@
 # Smart Locker IoT
 
-Prototipe locker otomatis berbasis IoT dengan web untuk pelanggan dan aplikasi
-Android untuk petugas. Mulai membaca dokumentasi dari
+Prototipe locker otomatis berbasis IoT dengan web pelanggan, console admin
+responsif, dan aplikasi Android untuk petugas. Mulai membaca dokumentasi dari
 [indeks dokumentasi](docs/README.md).
 
 ## Gambaran sistem
@@ -10,6 +10,9 @@ Android untuk petugas. Mulai membaca dokumentasi dari
   Kamera membuka tautan web; web memvalidasi status dan token ke backend.
 - **Petugas:** menggunakan aplikasi Flutter Android untuk memantau locker dan
   menangani status yang memerlukan perhatian.
+- **Admin:** menggunakan console Flutter responsif yang dapat dibangun untuk
+  Flutter Web atau Android. Manajemen petugas dan pengaturan sistem belum
+  tersedia.
 - **Backend:** Express.js dan Firestore mengelola sewa, perintah perangkat,
   autentikasi, dan notifikasi.
 - **Firmware:** ESP32 mengambil perintah dan melaporkan kondisi locker ke
