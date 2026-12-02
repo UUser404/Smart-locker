@@ -514,6 +514,25 @@ yang lama). Perangkat dianggap online bila sinkronisasi terakhir terjadi dalam
 Controller yang belum pernah mengirim heartbeat dikembalikan sebagai
 `online: false` dan `last_seen_at: null`.
 
+#### Registrasi dan pemetaan controller
+
+Setiap ESP32 fisik harus memiliki dokumen
+`controllers/{controller_id}`. ID dokumen harus sama dengan `CONTROLLER_ID`
+di firmware dan `controllerId` pada dokumen locker yang dikendalikan ESP
+tersebut.
+
+Untuk konfigurasi satu ESP per locker, `lockerIndex` adalah indeks lokal pada
+controller, bukan nomor locker global. Firmware dengan `ACTIVE_LOCKERS=1`
+mengirim indeks `0`; karena itu dua locker pada dua ESP berbeda dapat sama-sama
+memakai `lockerIndex: 0`, tetapi harus memiliki `controllerId` yang berbeda.
+
+Controller yang disiapkan tetapi belum dipasang dapat ditampilkan sebagai
+offline dengan membuat dokumen controller tanpa `lastSeenAt`. Endpoint hanya
+mengembalikan controller yang dokumennya sudah terdaftar; dokumen yang tidak
+ada tidak muncul di daftar. `authToken` tidak diperlukan untuk menghitung
+status offline, tetapi sebelum ESP dipasang, isi token unik pada dokumen
+controller dan gunakan nilai yang sama sebagai `DEVICE_TOKEN` di firmware.
+
 ### 10.3.2 Log audit dan riwayat petugas
 
 **`GET /api/admin/audit`** — butuh JWT, role `admin` atau `petugas`

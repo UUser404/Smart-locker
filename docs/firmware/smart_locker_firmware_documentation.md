@@ -249,6 +249,30 @@ node seedController.js
 
 > Jangan menulis token asli di dokumen atau commit. Salin dari output seed atau dari Firestore (`controllers/esp32_01.authToken`) ke `DEVICE_TOKEN` di `config.h`.
 
+## Konfigurasi Beberapa Controller
+
+Setiap ESP32 harus memakai `CONTROLLER_ID` dan `DEVICE_TOKEN` yang unik.
+`CONTROLLER_ID` harus sama dengan ID dokumen di Firestore
+`controllers/{controller_id}` serta field `controllerId` pada dokumen locker
+yang dikendalikan perangkat tersebut. Jangan menggunakan satu `controllerId`
+untuk locker yang dikendalikan ESP berbeda karena status online locker akan
+mengikuti heartbeat controller yang sama.
+
+`lockerIndex` adalah indeks lokal pada controller. Firmware mengirim indeks
+dari `0` sampai `ACTIVE_LOCKERS - 1`; jika setiap ESP mengendalikan satu locker
+(`ACTIVE_LOCKERS=1`), indeks locker yang ditugaskan ke masing-masing controller
+harus `0`. Contoh:
+
+| Locker | `controllerId` | `lockerIndex` |
+| --- | --- | ---: |
+| Pintu 1 | `esp32_01` | `0` |
+| Pintu 2 | `esp32_02` | `0` |
+
+Untuk menampilkan ESP yang belum dipasang sebagai offline, daftarkan dokumen
+`controllers/{controller_id}` tanpa field `lastSeenAt`. Sebelum ESP tersebut
+mulai mengirim request, buat `authToken` unik di dokumen dan salin nilainya ke
+`DEVICE_TOKEN` firmware. Jangan menyalin token controller lain.
+
 ## Progress & TODO
 
 - [x] WiFi client (connect + reconnect)
