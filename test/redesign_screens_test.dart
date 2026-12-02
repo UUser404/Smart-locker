@@ -1,13 +1,117 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mprojectapp/models/audit_log_record.dart';
+import 'package:mprojectapp/models/controller_status.dart';
 import 'package:mprojectapp/models/locker.dart';
 import 'package:mprojectapp/models/rental_record.dart';
+import 'package:mprojectapp/screens/admin_audit_screen.dart';
 import 'package:mprojectapp/screens/admin_analytics_screen.dart';
 import 'package:mprojectapp/screens/admin_history_screen.dart';
 import 'package:mprojectapp/screens/petugas_locker_screens.dart';
+import 'package:mprojectapp/theme/app_theme.dart';
 import 'package:mprojectapp/widgets/design_system_widgets.dart';
 
 void main() {
+  testWidgets('desktop locker detail opens as a side panel', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminAnalyticsScreen(
+          stats: RentalStats(totalRentals: 1, avgDurationSeconds: 300),
+          rentals: [
+            RentalRecord(
+              rentalId: 'R-001',
+              lockerId: 'locker_01',
+              nama: 'Budi Santoso',
+              noHp: '0812****7890',
+              startedAt: DateTime.now(),
+            ),
+          ],
+          lockers: [
+            Locker(
+              lockerId: 'locker_01',
+              status: LockerStatus.occupied,
+              elapsedSeconds: 300,
+              currentRentalId: 'R-001',
+              controllerId: 'esp32-01',
+            ),
+          ],
+          deviceStatuses: [
+            ControllerStatus(
+              controllerId: 'esp32-01',
+              online: true,
+              lastSeenAt: DateTime.now(),
+              onlineWindowSeconds: 60,
+            ),
+          ],
+          loading: false,
+          error: null,
+          onRefresh: () async {},
+          showLockerListOnly: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(LockerSummaryCard));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail locker'), findsOneWidget);
+    expect(find.text('Penyewa aktif'), findsOneWidget);
+    expect(find.text('Budi Santoso'), findsOneWidget);
+    expect(find.text('esp32-01'), findsOneWidget);
+    expect(find.text('ONLINE'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile locker detail remains a bottom sheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminAnalyticsScreen(
+          stats: RentalStats(totalRentals: 0, avgDurationSeconds: 0),
+          rentals: const [],
+          lockers: [
+            Locker(
+              lockerId: 'locker_02',
+              status: LockerStatus.empty,
+              controllerId: 'esp32-02',
+            ),
+          ],
+          loading: false,
+          error: null,
+          onRefresh: () async {},
+          showLockerListOnly: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(LockerSummaryCard));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail locker'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Siap disewa'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('STATUS BELUM TERSEDIA'), findsOneWidget);
+    expect(find.text('OFFLINE'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('locker card marks unlinked ESP32 status as unknown', (
     tester,
   ) async {
@@ -33,9 +137,7 @@ void main() {
     expect(find.text('Online'), findsNothing);
   });
 
-  testWidgets('admin summary shows emergency data as unavailable', (
-    tester,
-  ) async {
+  testWidgets('admin summary counts emergency audit entries', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -77,7 +179,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Buka darurat'), findsOneWidget);
-    expect(find.text('Log audit belum tersedia'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is DesignMetricCard &&
+            widget.label == 'Buka darurat' &&
+            widget.value == '0',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -89,6 +199,19 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final auditLog = AuditLogRecord(
+      eventId: 'event-1',
+      action: 'emergency_open',
+      lockerId: 'locker_01',
+      rentalId: 'R-001',
+      actorUsername: 'petugas-a',
+      actorName: 'Petugas A',
+      actorRole: 'petugas',
+      reason: 'Lupa kode',
+      endSession: false,
+      result: 'queued',
+      occurredAt: DateTime.now(),
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: AdminAnalyticsScreen(
@@ -116,6 +239,7 @@ void main() {
               ),
             ),
           ],
+          auditLogs: [auditLog],
           loading: false,
           error: null,
           onRefresh: () async {},
@@ -126,7 +250,53 @@ void main() {
 
     expect(find.text('Kejadian terbaru'), findsOneWidget);
     expect(find.text('Pemakaian per jam'), findsOneWidget);
-    expect(find.text('Grafik belum tersedia'), findsOneWidget);
+    expect(find.text('locker_01 · Buka darurat'), findsOneWidget);
+    expect(find.textContaining('Jumlah sesi dimulai per jam'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('admin web audit shows detail only from recorded fields', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: AdminAuditScreen(
+          logs: [
+            AuditLogRecord(
+              eventId: 'event-1',
+              action: 'emergency_open',
+              lockerId: 'locker_01',
+              rentalId: 'R-001',
+              actorUsername: 'petugas-a',
+              actorName: 'Petugas A',
+              actorRole: 'petugas',
+              reason: 'Lupa kode',
+              endSession: false,
+              result: 'queued',
+              occurredAt: DateTime(2026, 12, 1, 10),
+            ),
+          ],
+          loading: false,
+          onRefresh: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Waktu'), findsWidgets);
+    expect(
+      find.text('Status fisik solenoid tidak tersedia pada data audit ini.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Perintah diantrekan · menunggu perangkat'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -246,18 +416,72 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: AdminHistoryScreen(rentals: rentals, onRefresh: () async {}),
+        home: AdminHistoryScreen(
+          rentals: rentals,
+          auditLogs: [
+            AuditLogRecord(
+              eventId: 'event-2',
+              action: 'emergency_open',
+              lockerId: 'locker_02',
+              rentalId: 'R-002',
+              actorUsername: 'petugas-a',
+              actorName: 'Petugas A',
+              actorRole: 'petugas',
+              reason: 'Pintu macet',
+              endSession: true,
+              result: 'queued',
+              occurredAt: now.subtract(const Duration(minutes: 4)),
+            ),
+          ],
+          onRefresh: () async {},
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Budi Santoso'), findsOneWidget);
     expect(find.textContaining('Sinta Rahma'), findsOneWidget);
+    expect(find.text('BUKA DARURAT'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'R-002');
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Budi Santoso'), findsNothing);
     expect(find.textContaining('Sinta Rahma'), findsOneWidget);
+  });
+
+  testWidgets('rental history paginates eight rows at a time', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now();
+    final rentals = List.generate(
+      9,
+      (index) => RentalRecord(
+        rentalId: 'R-${index.toString().padLeft(2, '0')}',
+        lockerId: 'locker_01',
+        nama: 'Penyewa $index',
+        noHp: '0812****0000',
+        startedAt: now.subtract(Duration(minutes: index)),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminHistoryScreen(rentals: rentals, onRefresh: () async {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Menampilkan 1–8 dari 9 sesi'), findsOneWidget);
+    expect(find.text('R-08'), findsNothing);
+    await tester.tap(find.byTooltip('Halaman berikutnya'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Menampilkan 9–9 dari 9 sesi'), findsOneWidget);
+    expect(find.text('R-08'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

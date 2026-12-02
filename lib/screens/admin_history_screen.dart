@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../models/audit_log_record.dart';
 import '../models/rental_record.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/csv_export.dart';
+import '../utils/duration_formatter.dart';
 import '../widgets/design_system_widgets.dart';
 
 enum _RentalStatusFilter { all, active, completed }
@@ -11,11 +13,13 @@ enum _RentalStatusFilter { all, active, completed }
 class AdminHistoryScreen extends StatefulWidget {
   const AdminHistoryScreen({
     required this.rentals,
+    this.auditLogs = const [],
     required this.onRefresh,
     super.key,
   });
 
   final List<RentalRecord> rentals;
+  final List<AuditLogRecord> auditLogs;
   final Future<void> Function() onRefresh;
 
   @override
@@ -27,6 +31,8 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
   _RentalStatusFilter _statusFilter = _RentalStatusFilter.all;
   String _lockerFilter = 'Semua locker';
   bool _todayOnly = true;
+  static const _pageSize = 8;
+  int _page = 0;
 
   @override
   void dispose() {
@@ -57,10 +63,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           _effectiveLockerFilter == 'Semua locker' ||
           rental.lockerId == _effectiveLockerFilter;
       final matchesToday =
-          !_todayOnly ||
-          (rental.startedAt.year == now.year &&
-              rental.startedAt.month == now.month &&
-              rental.startedAt.day == now.day);
+          !_todayOnly || _isSameDate(rental.startedAt.toLocal(), now);
       final matchesQuery =
           query.isEmpty ||
           rental.nama.toLowerCase().contains(query) ||
@@ -70,7 +73,18 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
     }).toList();
   }
 
-  Future<void> _copyCsv() async {
+  bool _isSameDate(DateTime first, DateTime second) =>
+      first.year == second.year &&
+      first.month == second.month &&
+      first.day == second.day;
+
+  List<RentalRecord> _pageOf(List<RentalRecord> rentals, int page) {
+    final start = page * _pageSize;
+    if (start >= rentals.length) return const [];
+    return rentals.skip(start).take(_pageSize).toList();
+  }
+
+  Future<void> _exportCsv() async {
     final records = _filteredRentals;
     final rows = <List<String>>[
       [
@@ -91,20 +105,62 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           rental.noHp,
           rental.startedAt.toIso8601String(),
           rental.endedAt?.toIso8601String() ?? '',
-          rental.displayDuration,
-          rental.endedAt == null ? 'Berjalan' : 'Selesai',
+          rental.endedAt == null
+              ? _displayDuration(rental)
+              : rental.displayDuration,
+          _statusLabel(rental),
         ],
       ),
     ];
     final csv = rows.map((row) => row.map(_escapeCsv).join(',')).join('\r\n');
-    await Clipboard.setData(ClipboardData(text: csv));
+    final downloaded = await exportCsv(
+      csv,
+      'riwayat-sewa-${DateTime.now().toIso8601String().substring(0, 10)}.csv',
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Data CSV disalin ke clipboard')),
+      SnackBar(
+        content: Text(
+          downloaded
+              ? 'File CSV berhasil diunduh'
+              : 'Data CSV disalin ke clipboard',
+        ),
+      ),
     );
   }
 
-  String _escapeCsv(String value) => '"${value.replaceAll('"', '""')}"';
+  String _escapeCsv(String value) {
+    final safeValue = RegExp(r'^[\t\r\n ]*[=+\-@]').hasMatch(value)
+        ? "'$value"
+        : value;
+    return '"${safeValue.replaceAll('"', '""')}"';
+  }
+
+  String _statusLabel(RentalRecord rental) {
+    final events =
+        widget.auditLogs
+            .where((log) => log.rentalId == rental.rentalId)
+            .toList()
+          ..sort((a, b) {
+            final aTime = a.occurredAt?.millisecondsSinceEpoch ?? 0;
+            final bTime = b.occurredAt?.millisecondsSinceEpoch ?? 0;
+            return bTime.compareTo(aTime);
+          });
+    final action = events.isEmpty ? null : events.first.action;
+    return switch (action) {
+      'emergency_open' => 'Buka darurat',
+      'locker_resolved' => 'Resolve petugas',
+      _ => rental.endedAt == null ? 'Berjalan' : 'Selesai',
+    };
+  }
+
+  StatusStyle _statusStyle(RentalRecord rental) =>
+      switch (_statusLabel(rental)) {
+        'Buka darurat' => AppStatus.danger,
+        'Resolve petugas' => AppStatus.success,
+        'Berjalan' => AppStatus.info,
+        _ => AppStatus.success,
+      };
 
   String _formatDateTime(DateTime value) {
     final local = value.toLocal();
@@ -118,6 +174,9 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredRentals;
+    final pageCount = (filtered.length / _pageSize).ceil();
+    final page = pageCount == 0 ? 0 : _page.clamp(0, pageCount - 1).toInt();
+    final visible = _pageOf(filtered, page);
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -164,9 +223,13 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
                         ),
                       )
                     else if (isExpanded)
-                      _buildTable(filtered)
+                      _buildTable(visible)
                     else
-                      ...filtered.map(_buildRentalCard),
+                      ...visible.map(_buildRentalCard),
+                    if (filtered.isNotEmpty) ...[
+                      const SizedBox(height: AppSpace.s3),
+                      _buildPagination(filtered.length, pageCount, page),
+                    ],
                   ],
                 );
               },
@@ -182,7 +245,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
       width: 320,
       child: TextField(
         controller: _searchController,
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => setState(() => _page = 0),
         decoration: const InputDecoration(
           hintText: 'Cari nama, nomor, atau ID sesi',
           prefixIcon: Icon(Icons.search),
@@ -192,7 +255,10 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
     final todayChip = FilterChip(
       label: const Text('Hari ini'),
       selected: _todayOnly,
-      onSelected: (value) => setState(() => _todayOnly = value),
+      onSelected: (value) => setState(() {
+        _todayOnly = value;
+        _page = 0;
+      }),
     );
     final lockerDropdown = SizedBox(
       width: isExpanded ? 180 : 160,
@@ -215,7 +281,12 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
             )
             .toList(),
         onChanged: (value) {
-          if (value != null) setState(() => _lockerFilter = value);
+          if (value != null) {
+            setState(() {
+              _lockerFilter = value;
+              _page = 0;
+            });
+          }
         },
       ),
     );
@@ -245,14 +316,19 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           ),
         ],
         onChanged: (value) {
-          if (value != null) setState(() => _statusFilter = value);
+          if (value != null) {
+            setState(() {
+              _statusFilter = value;
+              _page = 0;
+            });
+          }
         },
       ),
     );
     final copyButton = OutlinedButton.icon(
-      onPressed: _copyCsv,
-      icon: const Icon(Icons.content_copy),
-      label: const Text('Salin CSV'),
+      onPressed: _exportCsv,
+      icon: const Icon(Icons.download_outlined),
+      label: const Text('Ekspor CSV'),
     );
 
     if (isExpanded) {
@@ -277,7 +353,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           width: double.infinity,
           child: TextField(
             controller: _searchController,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _page = 0),
             decoration: const InputDecoration(
               hintText: 'Cari nama, nomor, atau ID sesi',
               prefixIcon: Icon(Icons.search),
@@ -295,9 +371,40 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
     );
   }
 
+  Widget _buildPagination(int total, int pageCount, int page) {
+    final first = page * _pageSize + 1;
+    final last = (page + 1) * _pageSize > total
+        ? total
+        : (page + 1) * _pageSize;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Menampilkan $first–$last dari $total sesi',
+            style: AppType.caption.copyWith(color: AppColors.neutralTextMuted),
+          ),
+        ),
+        IconButton(
+          onPressed: page > 0 ? () => setState(() => _page = page - 1) : null,
+          tooltip: 'Halaman sebelumnya',
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Text('${page + 1} / $pageCount', style: AppType.caption),
+        IconButton(
+          onPressed: page + 1 < pageCount
+              ? () => setState(() => _page = page + 1)
+              : null,
+          tooltip: 'Halaman berikutnya',
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
+
   Widget _buildRentalCard(RentalRecord rental) {
+    final status = _statusLabel(rental);
     final active = rental.endedAt == null;
-    final style = active ? AppStatus.info : AppStatus.success;
+    final style = _statusStyle(rental);
     return Card(
       margin: const EdgeInsets.only(bottom: AppSpace.s2),
       child: Padding(
@@ -316,10 +423,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                DesignStatusBadge(
-                  label: active ? 'Berjalan' : 'Selesai',
-                  style: style,
-                ),
+                DesignStatusBadge(label: status, style: style),
               ],
             ),
             const SizedBox(height: AppSpace.s2),
@@ -337,7 +441,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
             const SizedBox(height: AppSpace.s2),
             Text(
               active
-                  ? '${_formatDateTime(rental.startedAt)} · sekarang · ${rental.displayDuration}'
+                  ? '${_formatDateTime(rental.startedAt)} · sekarang · ${_displayDuration(rental)}'
                   : '${_formatDateTime(rental.startedAt)} – ${_formatDateTime(rental.endedAt!)} · ${rental.displayDuration}',
               style: AppType.caption.copyWith(color: AppColors.neutralTextBody),
             ),
@@ -345,6 +449,12 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
         ),
       ),
     );
+  }
+
+  String _displayDuration(RentalRecord rental) {
+    final duration =
+        rental.duration ?? DateTime.now().difference(rental.startedAt);
+    return formatDuration(duration);
   }
 
   Widget _buildTable(List<RentalRecord> rentals) {
@@ -368,7 +478,8 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           ],
           rows: rentals.map((rental) {
             final active = rental.endedAt == null;
-            final style = active ? AppStatus.info : AppStatus.success;
+            final status = _statusLabel(rental);
+            final style = _statusStyle(rental);
             return DataRow(
               cells: [
                 DataCell(
@@ -388,13 +499,12 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
                         : _formatDateTime(rental.endedAt!),
                   ),
                 ),
-                DataCell(Text(rental.displayDuration)),
                 DataCell(
-                  DesignStatusBadge(
-                    label: active ? 'Berjalan' : 'Selesai',
-                    style: style,
+                  Text(
+                    active ? _displayDuration(rental) : rental.displayDuration,
                   ),
                 ),
+                DataCell(DesignStatusBadge(label: status, style: style)),
               ],
             );
           }).toList(),
