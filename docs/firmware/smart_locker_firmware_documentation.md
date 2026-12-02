@@ -239,15 +239,11 @@ Firmware mengirim header `X-Device-Token` di setiap request ke endpoint
 `/api/firmware/*`. Token harus cocok dengan field `authToken` di
 Firestore collection `controllers/{controller_id}`.
 
-Token di-seed via `backend-express/seedController.js`. Cara pakai:
-
-```bash
-cd backend-express
-node seedController.js
-# Output: [seed] authToken: <DEVICE_TOKEN>
-```
-
-> Jangan menulis token asli di dokumen atau commit. Salin dari output seed atau dari Firestore (`controllers/esp32_01.authToken`) ke `DEVICE_TOKEN` di `config.h`.
+Firmware mengambil token dari environment variable saat build; token tidak
+disimpan di `config.h` atau di-commit. Backend memvalidasi token terhadap field
+`authToken` pada `controllers/{controller_id}` di Firestore. Provision controller
+melalui Firebase Console atau mekanisme internal yang aman. Checkout ini tidak
+memuat `backend-express/seedController.js`.
 
 ## Konfigurasi Beberapa Controller
 
@@ -268,10 +264,27 @@ harus `0`. Contoh:
 | Pintu 1 | `esp32_01` | `0` |
 | Pintu 2 | `esp32_02` | `0` |
 
+Profil PlatformIO `esp32dev` memakai `esp32_01` dan environment variable
+`ESP32_01_DEVICE_TOKEN`. Profil `esp32_02` memakai `esp32_02` dan
+`ESP32_02_DEVICE_TOKEN`. Contoh PowerShell untuk build ESP kedua:
+
+```powershell
+$env:ESP32_02_DEVICE_TOKEN = "<token unik dari controllers/esp32_02.authToken>"
+pio run -e esp32_02
+pio run -e esp32_02 -t upload
+```
+
+Bangun ESP pertama dengan `pio run -e esp32dev` setelah mengatur
+`ESP32_01_DEVICE_TOKEN`. Kedua locker harus memakai `lockerIndex: 0`, karena
+indeks bersifat lokal per ESP. Atur Firestore `lockers/locker_02` ke
+`controllerId: "esp32_02"` dan `lockerIndex: 0`; jangan mengubah mapping
+`locker_01` dari controller pertamanya.
+
 Untuk menampilkan ESP yang belum dipasang sebagai offline, daftarkan dokumen
 `controllers/{controller_id}` tanpa field `lastSeenAt`. Sebelum ESP tersebut
-mulai mengirim request, buat `authToken` unik di dokumen dan salin nilainya ke
-`DEVICE_TOKEN` firmware. Jangan menyalin token controller lain.
+mulai mengirim request, buat `authToken` unik di dokumen dan isi environment
+variable lokal untuk profil PlatformIO yang sesuai. Jangan menggunakan atau
+menyalin token controller lain.
 
 ## Progress & TODO
 

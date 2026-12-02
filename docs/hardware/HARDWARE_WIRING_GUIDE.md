@@ -5,13 +5,13 @@ hardware. Ikuti urutan dari bench test sampai full assembly.
 
 - **PIC:** Alfian (hardware & elektronika)
 - **Konsumen:** ESP32 firmware (Galuh)
-- **Target:** **2 locker** (locker_01, locker_02), 1 ESP32 controller
+- **Target:** **2 locker** (locker_01, locker_02), masing-masing dengan ESP32 controller
 
-> **Catatan lingkup:** target prototipe adalah **2 locker** (`locker_01`,
-> `locker_02`); firmware mendukung hingga 4 locker pada level arsitektur.
-> Konfigurasi pada checkout saat ini mengaktifkan `ACTIVE_LOCKERS 1`, dan
-> hasil uji TFT sebelumnya hanya menunjukkan satu layar. Jangan menyatakan
-> kedua locker aktif sebelum konfigurasi dan rakitan fisik diverifikasi.
+> **Catatan lingkup:** target integrasi adalah **2 locker** dengan satu
+> controller per locker: `esp32_01` → `locker_01` dan `esp32_02` →
+> `locker_02`. Setiap controller memakai indeks lokal `lockerIndex: 0` dan
+> `ACTIVE_LOCKERS 1`. Konfigurasi hardware sebelumnya memakai satu ESP32
+> untuk beberapa locker; jangan mencampur kedua topologi tersebut.
 
 > **Update 15 Okt 2026 (hasil bench test TFT):** modul TFT yang dipakai bench
 > test adalah ST7789 **7 pin tanpa pin CS**. Layar baru merespons dengan
@@ -30,14 +30,14 @@ hardware. Ikuti urutan dari bench test sampai full assembly.
 
 | Komponen                     | Jumlah | Spesifikasi                         | Keterangan                                          |
 | ---------------------------- | ------ | ----------------------------------- | --------------------------------------------------- |
-| ESP32 DevKit                 | 1      | 38-pin, ESP32-D0WDQ6                | Sudah ada                                           |
-| Relay module                 | 1      | 4-channel, aktif LOW, 5V            | 2 channel dipakai, 2 channel idle                   |
+| ESP32 DevKit                 | 2      | 38-pin, ESP32-D0WDQ6                | 1 per locker                                        |
+| Relay module                 | 2      | 4-channel, aktif LOW, 5V            | 1 channel dipakai per controller                    |
 | Solenoid door lock           | 2      | 12V, fail-secure                    | 1 per locker                                        |
 | Sensor magnet / limit switch | 2      | NC atau NO, 2 kabel                 | 1 per locker                                        |
 | Resistor                     | 2      | 10 kΩ, 1/4 W                        | **Wajib** pull-up untuk sensor                      |
 | TFT IPS ST7789               | 2      | 1.3", 240×240, SPI                  | 1 per locker. Modul bench test: 7 pin, **tanpa CS** |
 | Adaptor 12V                  | 1      | ≥ 2 A (2 solenoid × 0.6 A + margin) | Suplai utama                                        |
-| Buck converter               | 1      | 12V → 5V, ≥ 2 A                     | Untuk ESP32 + relay                                 |
+| Buck converter               | 1-2    | 12V → 5V, sesuai beban               | Satu per controller, atau satu dengan kapasitas gabungan |
 | Diode 1N4007                 | 2-4    | 1 A, 1000 V                         | Flyback protection solenoid                         |
 | Terminal block               | 2-3    | 2 atau 4 jalur                      | Pembagi daya                                        |
 | Kabel jumper                 | 20+    | Male-male, male-female              |                                                     |
@@ -49,9 +49,10 @@ hardware. Ikuti urutan dari bench test sampai full assembly.
 - Heat shrink tube
 - Kabel AWG 20 untuk jalur solenoid (12V, arus lumayan)
 
-**Catatan:** Kalau nanti mau scale-up ke 4 locker, tambah 2 solenoid,
-2 sensor, 2 resistor, 2 TFT, dan 2 diode. Komponen lain (ESP32, relay,
-adaptor, buck) sudah support 4 locker tanpa ganti.
+**Catatan:** Bila beberapa controller memakai satu adaptor 12V, kapasitasnya
+harus memenuhi arus total kedua solenoid beserta margin. Gunakan buck 5V per
+controller kecuali satu buck bersama memang memiliki kapasitas yang cukup untuk
+kedua ESP32 dan relay.
 
 ---
 
@@ -59,36 +60,34 @@ adaptor, buck) sudah support 4 locker tanpa ganti.
 
 Dari `firmware/smart-locker/src/config.h` — **jangan ubah tanpa kabari Galuh**.
 
-### Pin Aktif (dipakai)
+### Pin lokal per controller (topologi 1 ESP32 per locker)
 
-| Fungsi                    | GPIO | Mode       | Keterangan                                                                |
-| ------------------------- | ---- | ---------- | ------------------------------------------------------------------------- |
-| **Relay IN1** (locker_01) | 25   | Output     | Aktif LOW                                                                 |
-| **Relay IN2** (locker_02) | 26   | Output     | Aktif LOW                                                                 |
-| **Sensor 0** (locker_01)  | 34   | Input-only | Butuh pull-up eksternal                                                   |
-| **Sensor 1** (locker_02)  | 35   | Input-only | Butuh pull-up eksternal                                                   |
-| **TFT SCLK** (shared)     | 18   | Output SPI | Semua TFT paralel                                                         |
-| **TFT MOSI/SDA** (shared) | 23   | Output SPI | Semua TFT paralel                                                         |
-| **TFT BLK** (shared)      | 19   | Output     | Bisa juga langsung 3.3V                                                   |
-| **TFT RES** (shared)      | 5    | Output     | Pulsa reset dari firmware (`TFT_RST_PIN`). Modul tanpa CS: jangan ke 3.3V |
-| **TFT CS0** (locker_01)   | 4    | Output     | Chip Select locker_01 (hanya modul yang punya pin CS)                     |
-| **TFT CS1** (locker_02)   | 13   | Output     | Chip Select locker_02 (hanya modul yang punya pin CS)                     |
-| **TFT DC0** (locker_01)   | 16   | Output     | Data/Command locker_01                                                    |
-| **TFT DC1** (locker_02)   | 17   | Output     | Data/Command locker_02                                                    |
-| Status LED                | 2    | Output     | Built-in di board                                                         |
+Setiap ESP32 menjalankan satu locker sebagai indeks lokal `0`. Karena itu kedua
+board memakai pin yang sama untuk perangkat locker masing-masing.
 
-### Pin Idle (tidak dipakai untuk prototype 2 locker)
+| Fungsi                  | GPIO | Mode       | Keterangan                                                    |
+| ----------------------- | ---- | ---------- | ------------------------------------------------------------- |
+| **Relay IN1**           | 25   | Output     | Aktif LOW; satu solenoid pada tiap controller                 |
+| **Sensor 0**            | 34   | Input-only | Satu sensor pada tiap controller; butuh pull-up eksternal      |
+| **TFT SCLK**            | 18   | Output SPI | Bus lokal controller                                          |
+| **TFT MOSI/SDA**        | 23   | Output SPI | Bus lokal controller                                          |
+| **TFT BLK**             | 19   | Output     | Bisa juga langsung 3.3V                                        |
+| **TFT RES**             | 5    | Output     | Pulsa reset firmware; modul tanpa CS: jangan hubungkan ke 3.3V |
+| **TFT CS0**             | 4    | Output     | Hanya untuk modul yang memiliki pin CS                        |
+| **TFT DC0**             | 16   | Output     | Data/Command TFT lokal                                        |
+| Status LED              | 2    | Output     | Built-in di board                                             |
+
+### Pin lain (tidak dipakai pada satu locker per controller)
 
 | Fungsi    | GPIO | Keterangan                   |
 | --------- | ---- | ---------------------------- |
-| Relay IN3 | 27   | Biarkan kosong               |
-| Relay IN4 | 32   | Biarkan kosong               |
-| Sensor 2  | 36   | Biarkan kosong (floating OK) |
-| Sensor 3  | 39   | Biarkan kosong (floating OK) |
-| TFT CS2   | 14   | Biarkan kosong               |
-| TFT CS3   | 33   | Biarkan kosong               |
-| TFT DC2   | 21   | Biarkan kosong               |
-| TFT DC3   | 22   | Biarkan kosong               |
+| Relay IN2-4 | 26, 27, 32 | Biarkan kosong          |
+| Sensor 1-3 | 35, 36, 39 | Biarkan kosong; input-only |
+| TFT CS/DC lain | 13, 14, 33 / 17, 21, 22 | Tidak dipakai |
+
+Pemetaan GPIO 26/35 untuk locker kedua hanya berlaku jika satu controller
+mengendalikan beberapa locker. Untuk topologi dua controller, locker_02 memakai
+GPIO lokal yang sama seperti locker_01 pada board ESP32 kedua.
 
 ⚠️ **GPIO 34, 35 adalah input-only.** Tidak bisa jadi output. Tidak punya
 pull-up internal. **Wajib pakai resistor 10kΩ ke 3.3V.**
@@ -123,7 +122,9 @@ pull-up internal. **Wajib pakai resistor 10kΩ ke 3.3V.**
 
 **Catatan penting:**
 
-- **Semua GND harus common** (ESP32, relay, buck, adaptor 12V)
+- Untuk setiap set, **GND ESP32, relay, buck, dan adaptor 12V harus common**.
+- Bila adaptor 12V dipakai bersama, pastikan rating arusnya cukup untuk kedua
+  solenoid. Jangan gabungkan output 5V dari dua buck converter.
 - Adaptor 12V GND = common ground
 - Buck converter GND = common ground
 
@@ -143,7 +144,8 @@ GND ────────────► GND      │         │
 GND ─────────────────────────────────► Solenoid −
 ```
 
-**Untuk locker_02:** sama persis, tapi pakai `IN2` dan `GPIO 26`.
+**Untuk locker_02:** gunakan rangkaian relay yang sama pada ESP32 kedua:
+`IN1` dan GPIO 25 lokal, bukan `IN2`/GPIO 26 pada ESP32 pertama.
 
 **Flyback diode (wajib):**
 
@@ -174,7 +176,7 @@ Sensor Magnet
 GND
 ```
 
-**Untuk locker_02:** sama persis, tapi ke `GPIO 35`.
+**Untuk locker_02:** gunakan sensor pada GPIO 34 lokal di ESP32 kedua.
 
 **Limit switch:** sambungkan ke terminal **C** dan **NO** (bukan NC), dan pastikan
 pintu benar-benar menekan tuasnya saat tertutup. Kalau tersambung ke NC,
@@ -222,6 +224,10 @@ menghasilkan tampilan.
 _Diagram di bawah belum diuji di hardware. Untuk RES, hasil bench test
 menyarankan GPIO daripada 3.3V._
 
+Pada topologi dua controller yang dipilih, setiap ESP32 mengendalikan satu TFT
+sendiri dengan wiring 3d-1; bus SPI tidak dibagi antar-board. Diagram berikut
+hanya referensi topologi alternatif satu ESP32 dengan dua TFT.
+
 ```text
 ESP32            TFT Locker_01   TFT Locker_02
 ─────            ─────────────   ─────────────
@@ -255,8 +261,9 @@ Jangan langsung rakit 2 locker. Bench test 1 set dulu.
 
 1. **Wiring power** — adaptor 12V + buck converter. Cek output buck = 5V
    pakai multimeter sebelum colok ke ESP32.
-2. **Wiring 1 relay** → 1 solenoid + flyback diode. Test: kasih LOW ke
-   IN1, solenoid harus bunyi "tuk" dan terbuka.
+2. **Wiring 1 relay** → 1 solenoid + flyback diode. Uji satu kali aktivasi
+   singkat dengan solenoid belum terpasang ke pintu; jauhkan tangan dari baut.
+   Jangan menghubungkan solenoid langsung ke GPIO ESP32.
 3. **Wiring 1 sensor** + resistor pull-up. Test: tempel magnet, cek
    tegangan GPIO 34 dengan multimeter (harus ~0V saat magnet dekat,
    ~3.3V saat jauh).
@@ -268,17 +275,24 @@ Kalau 4 test di atas lulus, baru lanjut Fase B.
 
 ### Fase B: 2-Locker Assembly
 
-5. **Wiring 2 relay** (sama seperti test, tinggal tambah 1 lagi ke GPIO 26).
-6. **Wiring 2 sensor** (masing-masing dengan pull-up 10kΩ ke GPIO 35).
-7. **Wiring 2 TFT** (SPI paralel + CS/DC individual).
-8. **Mounting fisik** ke lemari 2 pintu.
+5. Siapkan ESP32 kedua dengan satu relay, solenoid, sensor, dan TFT sesuai
+   pin lokal pada bagian 2. Locker kedua memakai GPIO 25/34 pada board kedua.
+6. Untuk kedua controller, gunakan profil firmware dan token unik sesuai
+   [dokumentasi firmware](../firmware/smart_locker_firmware_documentation.md).
+   Mapping Firestore: `locker_01` → `esp32_01`, `locker_02` → `esp32_02`;
+   keduanya memakai `lockerIndex: 0`.
+7. Ulangi bench test relay dan sensor pada ESP32 kedua sebelum solenoid dipasang
+   ke pintu.
+8. Setelah tes bench aman, baru mounting kedua set ke lemari.
 
 ### Fase C: Integration Test
 
-9. Sebelum upload, samakan `ACTIVE_LOCKERS` dengan jumlah locker fisik dan pastikan konfigurasi TFT cocok dengan wiring. Checkout saat ini mengaktifkan satu locker dan menonaktifkan TFT pada mode production; verifikasi konfigurasi serta uji kedua layar sebelum mengaktifkan dua locker.
+9. Pastikan masing-masing build memakai `ACTIVE_LOCKERS 1` dan konfigurasi TFT
+   sesuai perangkat yang terpasang.
 10. Test per locker: rent → buka → tutup → kode unik → akhiri.
-11. Test race condition (2 locker sekaligus).
-12. Test timeout (pintu dibiarkan terbuka >2 menit).
+11. Cocokkan Serial Monitor dan dashboard admin untuk status controller serta
+    locker yang tepat.
+12. Setelah satu locker lulus, uji kedua locker dan timeout secara terpisah.
 
 ---
 
@@ -404,9 +418,9 @@ orientasi sensor.
 - [ ] Bench test 1 relay + 1 solenoid
 - [ ] Bench test 1 sensor + pull-up
 - [ ] Bench test 1 TFT
-- [ ] Wiring lengkap 2 relay
-- [ ] Wiring lengkap 2 sensor
-- [ ] Wiring lengkap 2 TFT
+- [ ] Siapkan ESP32 kedua dengan relay, sensor, solenoid, dan TFT
+- [ ] Provision controller unik dan mapping `locker_02` ke `esp32_02`
+- [ ] Bench test satu solenoid pada ESP32 kedua
 - [ ] Mounting ke lemari 2 pintu
 - [ ] Integration test per locker
 - [ ] Dokumentasi foto progress

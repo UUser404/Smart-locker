@@ -5,7 +5,7 @@
 // BUILD MODE
 // ============================================================
 // DEVELOPMENT : 1 locker, TFT rendering bisa dimatikan kalau layar belum ada
-// PRODUCTION  : 4 locker, semua aktif
+// PRODUCTION  : jumlah locker lokal mengikuti ACTIVE_LOCKERS
 #define BUILD_MODE_PRODUCTION 1
 #define BUILD_MODE_DEVELOPMENT 0
 
@@ -31,12 +31,17 @@
 // KONFIGURASI BACKEND
 // ============================================================
 #define BACKEND_BASE_URL "https://smart-locker-backend-a2ck.onrender.com/api"
+#ifndef CONTROLLER_ID
 #define CONTROLLER_ID "esp32_01"
+#endif
 
 #define POLL_INTERVAL_MS 2000
 #define HTTP_TIMEOUT_MS 10000
 
-#define DEVICE_TOKEN "70cd4fbd2fd930b1844d7dcff3bb9270"
+#ifndef DEVICE_TOKEN
+#error "Provide DEVICE_TOKEN through a local PlatformIO environment variable"
+#endif
+static_assert(sizeof(DEVICE_TOKEN) > 1, "DEVICE_TOKEN must not be empty");
 
 // ============================================================
 // KONFIGURASI LOCKER
