@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/audit_log_record.dart';
@@ -44,6 +46,8 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   String? _auditError;
   DateTime? _lastFetch;
   bool _handlingExpiredSession = false;
+  bool _loadingDeviceStatuses = false;
+  Timer? _deviceStatusTimer;
 
   static const _webDestinations = [
     _AdminDestination(Icons.dashboard_outlined, 'Ringkasan'),
@@ -62,10 +66,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     _authService = AuthService(_api);
     _loadReports();
     _loadAudit();
+    _loadDeviceStatuses();
+    _deviceStatusTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _loadDeviceStatuses();
+    });
   }
 
   @override
   void dispose() {
+    _deviceStatusTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -77,6 +86,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       if (_lastFetch == null || now.difference(_lastFetch!).inSeconds > 30) {
         _refreshAdminData(silent: true);
       }
+      _loadDeviceStatuses();
     }
   }
 
@@ -95,21 +105,11 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       ]);
       final lockers = results[0] as List<Locker>;
       final (stats, rentals) = results[1] as (RentalStats, List<RentalRecord>);
-      var devices = <ControllerStatus>[];
-      String? deviceError;
-      try {
-        devices = await _api.fetchControllerStatuses();
-      } catch (e) {
-        if (e is ApiException && e.statusCode == 401) rethrow;
-        deviceError = 'Gagal memuat status ESP32: $e';
-      }
       if (!mounted) return;
       setState(() {
         _lockers = lockers;
         _stats = stats;
         _rentals = rentals;
-        _deviceStatuses = devices;
-        _deviceError = deviceError;
         _loading = false;
         _error = null;
         _lastFetch = DateTime.now();
@@ -125,6 +125,35 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
         if (!silent) _error = 'Gagal memuat data: $e';
       });
     }
+  }
+
+  Future<void> _loadDeviceStatuses() async {
+    if (!mounted || _loadingDeviceStatuses) return;
+    _loadingDeviceStatuses = true;
+
+    try {
+      final devices = await _api.fetchControllerStatuses();
+      if (!mounted) return;
+      setState(() {
+        _deviceStatuses = devices;
+        _deviceError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiException && e.statusCode == 401) {
+        await _handleExpiredSession();
+        return;
+      }
+      setState(() {
+        _deviceError = 'Gagal memuat status ESP32: $e';
+      });
+    } finally {
+      _loadingDeviceStatuses = false;
+    }
+  }
+
+  Future<void> _refreshDashboard() async {
+    await Future.wait<void>([_loadReports(), _loadDeviceStatuses()]);
   }
 
   Future<void> _loadAudit() async {
@@ -246,7 +275,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     loading: _loading,
     deviceError: _deviceError,
     error: _error,
-    onRefresh: _loadReports,
+    onRefresh: _refreshDashboard,
     showLockerListOnly: true,
   );
 
