@@ -699,11 +699,11 @@ Catatan:
 
 Semua push notification dikirim lewat FCM ke token petugas yang terdaftar di `petugas_devices`, untuk locker berstatus `needs_attention` (lihat bagian 9). Ada tiga pengiriman:
 
-| Jenis      | Kapan                                                  | Channel Android         | Perilaku         |
-| ---------- | ------------------------------------------------------ | ----------------------- | ---------------- |
-| Notif awal | Begitu locker ditandai `needs_attention`               | `smart_locker_alert`    | Bunyi + getar    |
-| Reminder   | Tiap 60 detik selama locker masih `needs_attention`    | `smart_locker_reminder` | Silent           |
-| Catch-up   | Setelah `register-device` sukses (lihat bagian 10.5)   | `smart_locker_alert`    | Bunyi sekali     |
+| Jenis      | Kapan                                                | Channel Android         | Perilaku      |
+| ---------- | ---------------------------------------------------- | ----------------------- | ------------- |
+| Notif awal | Begitu locker ditandai `needs_attention`             | `smart_locker_alert`    | Bunyi + getar |
+| Reminder   | Tiap 60 detik selama locker masih `needs_attention`  | `smart_locker_reminder` | Silent        |
+| Catch-up   | Setelah `register-device` sukses (lihat bagian 10.5) | `smart_locker_alert`    | Bunyi sekali  |
 
 Payload kira-kira (field `data.mode` bernilai `initial` untuk notif awal, `reminder` untuk pengingat, dan `catchup` untuk catch-up saat login):
 
@@ -728,9 +728,9 @@ Catatan:
 
 Menghapus FCM token device dari database saat petugas logout. Dipanggil app Flutter **sebelum** session lokal dihapus (butuh JWT yang masih valid).
 
-| Field       | Tipe   | Keterangan                                    |
-| ----------- | ------ | --------------------------------------------- |
-| `fcm_token` | string | Token FCM device yang akan dihapus            |
+| Field       | Tipe   | Keterangan                         |
+| ----------- | ------ | ---------------------------------- |
+| `fcm_token` | string | Token FCM device yang akan dihapus |
 
 **Contoh response sukses (200):**
 
@@ -743,26 +743,26 @@ Menghapus FCM token device dari database saat petugas logout. Dipanggil app Flut
 
 **Response gagal:**
 
-| HTTP    | Body                                                    | Kondisi                    |
-| :------ | :------------------------------------------------------ | :------------------------- |
-| **400** | `{"status":"error","message":"fcm_token wajib diisi"}`  | Body tidak ada `fcm_token` |
-| **401** | `{"status":"error","message":"MISSING_TOKEN"}`          | Header Authorization kosong |
-| **401** | `{"status":"error","message":"INVALID_TOKEN"}`          | Token invalid/expired      |
-| **500** | `{"status":"error","message":"SERVER_ERROR"}`           | Error backend              |
+| HTTP    | Body                                                   | Kondisi                     |
+| :------ | :----------------------------------------------------- | :-------------------------- |
+| **400** | `{"status":"error","message":"fcm_token wajib diisi"}` | Body tidak ada `fcm_token`  |
+| **401** | `{"status":"error","message":"MISSING_TOKEN"}`         | Header Authorization kosong |
+| **401** | `{"status":"error","message":"INVALID_TOKEN"}`         | Token invalid/expired       |
+| **500** | `{"status":"error","message":"SERVER_ERROR"}`          | Error backend               |
 
 **Detail implementasi:**
 
-| Aspek                | Nilai                                                                                              |
-| :------------------- | :------------------------------------------------------------------------------------------------- |
-| **Proteksi**         | `requireAuth` (JWT, role apa saja)                                                                 |
-| **Source data**      | Firestore collection `petugas_devices` (doc ID = `fcm_token`)                                      |
-| **Handler**          | `backend-express/src/routes/admin.js`                                                              |
-| **Konsumen Flutter** | `ApiService.unregisterDevice()` → dipanggil `FcmService.unregister()` saat logout                  |
+| Aspek                | Nilai                                                                             |
+| :------------------- | :-------------------------------------------------------------------------------- |
+| **Proteksi**         | `requireAuth` (JWT, role apa saja)                                                |
+| **Source data**      | Firestore collection `petugas_devices` (doc ID = `fcm_token`)                     |
+| **Handler**          | `backend-express/src/routes/admin.js`                                             |
+| **Konsumen Flutter** | `ApiService.unregisterDevice()` → dipanggil `FcmService.unregister()` saat logout |
 
 **Catatan keamanan:**
 
 - JWT valid = otorisasi cukup. Backend **tidak** memverifikasi bahwa token FCM benar-benar milik user yang login — siapa pun yang punya token FCM bisa menghapusnya. Ini sesuai skala prototipe (semua petugas dipercaya).
-- Kalau JWT sudah expired saat logout, unregister gagal 401. App Flutter tetap lanjut `deleteToken()` lokal; token yatim di Firestore dibersihkan otomatis oleh *defensive cleanup* di `fcmService.js` saat FCM melaporkan `registration-token-not-registered` pada notifikasi berikutnya.
+- Kalau JWT sudah expired saat logout, unregister gagal 401. App Flutter tetap lanjut `deleteToken()` lokal; token yatim di Firestore dibersihkan otomatis oleh _defensive cleanup_ di `fcmService.js` saat FCM melaporkan `registration-token-not-registered` pada notifikasi berikutnya.
 
 ---
 
