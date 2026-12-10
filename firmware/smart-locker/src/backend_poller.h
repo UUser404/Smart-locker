@@ -10,6 +10,8 @@ struct PollResult {
   int httpCode;
   bool hasCommand[NUM_LOCKERS];
   String qrTokens[NUM_LOCKERS];
+  bool operatingOpen[NUM_LOCKERS];
+  String nextOpenAt[NUM_LOCKERS];
 };
 
 // Kirim state locker + terima commands + qr_tokens

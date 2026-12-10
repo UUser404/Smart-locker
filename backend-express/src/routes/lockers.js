@@ -13,6 +13,9 @@ const {
   recordFailedAttempt,
   resetAttempts,
 } = require("../services/rateLimiterService");
+const {
+  getLockerOperatingStatus,
+} = require("../services/operatingHoursService");
 
 const router = express.Router();
 
@@ -53,9 +56,29 @@ router.get("/:id/status", async (req, res) => {
     }
 
     const locker = lockerDoc.data();
+    const operatingHours = await getLockerOperatingStatus(
+      db,
+      lockerId,
+      new Date(),
+      tx,
+    );
+    const activeRental =
+      locker.status === "occupied" && locker.currentRentalId
+          ? await db.collection("rentals").doc(locker.currentRentalId).get()
+          : null;
+    const hasActiveRental =
+      activeRental?.exists &&
+      ["active", "pending_end"].includes(activeRental.data().status);
+
     return res.status(200).json({
       locker_id: lockerId,
       status: locker.status,
+      operating_hours: {
+          ...operatingHours,
+          can_rent: operatingHours.mode === "open" && locker.status === "empty",
+          can_end_active_rental:
+              operatingHours.mode === "closed" && hasActiveRental,
+      },
     });
   } catch (err) {
     console.error(err);
@@ -103,6 +126,15 @@ router.post("/:id/rent", async (req, res) => {
       if (!lockerDoc.exists) throw new Error("LOCKER_NOT_FOUND");
 
       const locker = lockerDoc.data();
+      const operatingHours = await getLockerOperatingStatus(
+        db,
+        lockerId,
+        new Date(),
+        tx,
+      );
+      if (operatingHours.mode === "closed") {
+        throw new Error("OUTSIDE_OPERATING_HOURS");
+      }
 
       if (locker.status !== "empty") throw new Error("LOCKER_NOT_EMPTY");
 
@@ -166,6 +198,13 @@ router.post("/:id/rent", async (req, res) => {
           status: "error",
           message: "Locker sudah terisi"
         });
+    }
+    if (code === "OUTSIDE_OPERATING_HOURS") {
+      return res.status(403).json({
+        status: "error",
+        code,
+        message: "Locker tidak dapat disewa di luar jam operasional",
+      });
     }
 
     console.error(err);
@@ -233,6 +272,11 @@ router.post("/:id/access", async (req, res) => {
         throw new Error("INVALID_CODE");
       }
 
+      const operatingHours = await getLockerOperatingStatus(db, lockerId);
+      if (operatingHours.mode === "closed" && action !== "end") {
+        throw new Error("OUTSIDE_OPERATING_HOURS");
+      }
+
       const now = new Date();
 
       if (action === "continue") {
@@ -271,6 +315,14 @@ router.post("/:id/access", async (req, res) => {
   } catch (err) {
     const code = err.message;
 
+    if (code === "OUTSIDE_OPERATING_HOURS") {
+      return res.status(403).json({
+        status: "error",
+        code,
+        message: "Akses lanjut sewa tidak tersedia di luar jam operasional",
+      });
+    }
+
     if (code === "INVALID_CODE") {
       const attempt = await recordFailedAttempt(lockerId);
       if (attempt.locked) {
@@ -279,6 +331,7 @@ router.post("/:id/access", async (req, res) => {
           message: "Terlalu banyak percobaan, locker dikunci sementara",
         });
       }
+
       return res
         .status(400)
         .json({

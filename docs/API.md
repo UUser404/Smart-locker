@@ -849,6 +849,145 @@ Backend menjalankan beberapa job berkala:
 
 ---
 
+## 14. Jam Operasional
+
+Jam operasional disimpan per locker pada koleksi Firestore
+`operating_hours/{locker_id}`. Backend adalah satu-satunya sumber kebenaran;
+Flutter dan firmware tidak boleh menghitung jadwal sendiri.
+
+Timezone sistem wajib `Asia/Jakarta`.
+
+### 14.1 Bentuk data
+
+```json
+{
+  "mode": "custom",
+  "timezone": "Asia/Jakarta",
+  "rules": [
+    {
+      "dayOfWeek": 1,
+      "enabled": true,
+      "openMinute": 480,
+      "closeMinute": 1020,
+      "crossesMidnight": false
+    }
+  ],
+  "updatedAt": "Timestamp",
+  "updatedBy": "admin"
+}
+```
+
+- `dayOfWeek`: `0` Minggu sampai `6` Sabtu.
+- `openMinute` dan `closeMinute`: menit sejak pukul 00:00.
+- `crossesMidnight`: `true` bila rentang berakhir pada hari berikutnya.
+- Mode `24_7` memakai seluruh hari aktif dari pukul 00:00 sampai 24:00.
+- Dokumen yang belum ada diperlakukan sebagai mode `24_7`; tidak ada migrasi
+  database wajib saat rilis pertama.
+- Rentang yang saling bertumpuk ditolak oleh backend.
+
+### 14.2 Endpoint admin
+
+**`GET /api/admin/operating-hours`** — butuh JWT role `admin`
+
+Mengembalikan jadwal semua locker beserta status efektif saat ini.
+
+**`PUT /api/admin/operating-hours/{locker_id}`** — butuh JWT role `admin`
+
+Request body:
+
+```json
+{
+  "mode": "custom",
+  "rules": [
+    {
+      "dayOfWeek": 0,
+      "enabled": false,
+      "openMinute": 480,
+      "closeMinute": 1020,
+      "crossesMidnight": false
+    }
+  ]
+}
+```
+
+Response gagal:
+
+- `400 OPERATING_HOURS_RULES_INVALID` — aturan tidak lengkap, invalid, atau
+  bertumpuk.
+- `404 LOCKER_NOT_FOUND` — locker tidak ditemukan.
+- `401` / `403` — autentikasi atau role tidak sesuai.
+
+Perubahan jadwal dicatat pada `audit_logs` dengan action
+`operating_hours_updated`.
+
+### 14.3 Perilaku pelanggan
+
+`GET /api/lockers/{locker_id}/status?token=...` menambahkan:
+
+```json
+{
+  "operating_hours": {
+    "mode": "closed",
+    "timezone": "Asia/Jakarta",
+    "next_open_at": "2026-12-11T01:00:00.000Z",
+    "can_rent": false,
+    "can_end_active_rental": true
+  }
+}
+```
+
+`POST /api/lockers/{locker_id}/rent` di luar jam operasional:
+
+```json
+{
+  "status": "error",
+  "code": "OUTSIDE_OPERATING_HOURS",
+  "message": "Locker tidak dapat disewa di luar jam operasional"
+}
+```
+
+Status HTTP: **403**.
+
+`POST /api/lockers/{locker_id}/access`:
+
+- `action: "continue"` ditolak dengan HTTP 403
+  `OUTSIDE_OPERATING_HOURS`.
+- `action: "end"` tetap diizinkan apabila ada rental aktif, sehingga penyewa
+  dapat mengambil barang tanpa batas waktu grace period.
+- Setelah pintu tertutup dan rental selesai, locker kembali mengikuti jadwal
+  operasional yang aktif.
+
+### 14.4 Perilaku firmware
+
+Response `/poll` dan `/sync` menambahkan `operating_hours` per locker:
+
+```json
+{
+  "operating_hours": {
+    "0": {
+      "mode": "closed",
+      "timezone": "Asia/Jakarta",
+      "next_open_at": "2026-12-11T01:00:00.000Z"
+    }
+  }
+}
+```
+
+Firmware:
+
+- tetap menyala dan tetap melakukan `/sync`;
+- tidak menampilkan QR saat `mode = "closed"`;
+- menampilkan pesan bahwa layanan tersedia kembali pada jam berikutnya;
+- tidak mengonsumsi command unlock biasa saat tutup;
+- tetap mengonsumsi command `end` untuk rental aktif agar barang dapat
+  diambil;
+- kembali menampilkan QR setelah jadwal masuk jam operasional;
+- tidak menggunakan deep sleep pada implementasi saat ini.
+
+Pemerintah buka darurat admin/petugas tidak dibatasi jam operasional.
+
+---
+
 ## Keputusan Final Tim
 
 - [x] Tidak ada akun permanen — cukup nama & no HP per sesi
@@ -869,5 +1008,5 @@ Backend menjalankan beberapa job berkala:
 - [x] Device auth token untuk endpoint firmware (`/poll`, `/report`, `/sync`)
 - [x] Token QR disimpan **in-memory** untuk hemat Firestore quota
 - [x] Endpoint `/sync` sebagai alternatif `/poll` + `/report` (1 request gabungan)
-- [ ] Interval polling firmware final (draft: 2 detik) — **perlu dikonfirmasi tim saat uji coba nyata**
+- [x] Interval polling firmware final: 2 detik
 - [ ] Mekanisme pembayaran (rencana masa depan, di luar sesi diakhiri) — **belum didesain, di luar scope prototipe kampus**

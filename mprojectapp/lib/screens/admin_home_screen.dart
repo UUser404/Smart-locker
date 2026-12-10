@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/audit_log_record.dart';
 import '../models/controller_status.dart';
 import '../models/locker.dart';
+import '../models/operating_hours_schedule.dart';
 import '../models/rental_record.dart';
 import '../models/session.dart';
 import '../services/api_service.dart';
@@ -16,6 +17,7 @@ import '../widgets/design_system_widgets.dart';
 import 'admin_analytics_screen.dart';
 import 'admin_audit_screen.dart';
 import 'admin_history_screen.dart';
+import 'admin_operating_hours_screen.dart';
 import 'login_screen.dart';
 
 class AdminHomeScreen extends StatefulWidget {
@@ -39,11 +41,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   List<Locker> _lockers = [];
   List<ControllerStatus> _deviceStatuses = [];
   List<AuditLogRecord> _auditLogs = [];
+  List<OperatingHoursSchedule> _operatingHours = [];
   bool _loading = true;
   bool _auditLoading = true;
+  bool _operatingHoursLoading = true;
   String? _error;
   String? _deviceError;
   String? _auditError;
+  String? _operatingHoursError;
   DateTime? _lastFetch;
   bool _handlingExpiredSession = false;
   bool _loadingDeviceStatuses = false;
@@ -54,6 +59,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     _AdminDestination(Icons.grid_view_outlined, 'Locker & Perangkat'),
     _AdminDestination(Icons.receipt_long_outlined, 'Riwayat Sewa'),
     _AdminDestination(Icons.shield_outlined, 'Log Audit'),
+    _AdminDestination(Icons.schedule_outlined, 'Jam Operasional'),
     _AdminDestination(Icons.groups_outlined, 'Petugas'),
     _AdminDestination(Icons.settings_outlined, 'Pengaturan'),
   ];
@@ -66,6 +72,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     _authService = AuthService(_api);
     _loadReports();
     _loadAudit();
+    _loadOperatingHours();
     _loadDeviceStatuses();
     _deviceStatusTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       _loadDeviceStatuses();
@@ -185,6 +192,48 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     }
   }
 
+  Future<void> _loadOperatingHours() async {
+    if (mounted) {
+      setState(() {
+        _operatingHoursLoading = true;
+        _operatingHoursError = null;
+      });
+    }
+
+    try {
+      final schedules = await _api.fetchOperatingHours();
+      if (!mounted) return;
+      setState(() {
+        _operatingHours = schedules;
+        _operatingHoursLoading = false;
+        _operatingHoursError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiException && e.statusCode == 401) {
+        await _handleExpiredSession();
+        return;
+      }
+      setState(() {
+        _operatingHoursLoading = false;
+        _operatingHoursError = 'Gagal memuat jam operasional: $e';
+      });
+    }
+  }
+
+  Future<OperatingHoursSchedule> _saveOperatingHours(
+    OperatingHoursSchedule schedule,
+  ) async {
+    final updated = await _api.updateOperatingHours(schedule);
+    if (!mounted) return updated;
+    setState(() {
+      _operatingHours = _operatingHours
+          .map((item) => item.lockerId == updated.lockerId ? updated : item)
+          .toList();
+    });
+    return updated;
+  }
+
   Future<void> _handleExpiredSession() async {
     if (_handlingExpiredSession) return;
     _handlingExpiredSession = true;
@@ -225,7 +274,8 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       1 => _buildLockerPage(),
       2 => _buildHistory(),
       3 => _buildAudit(),
-      4 => const _UnavailableAdminPage(
+      4 => _buildOperatingHours(),
+      5 => const _UnavailableAdminPage(
         title: 'Manajemen Petugas',
         message: 'Data petugas dan pengelolaannya belum tersedia di API.',
       ),
@@ -275,10 +325,31 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     onRefresh: _loadAudit,
   );
 
+  Widget _buildOperatingHours() => AdminOperatingHoursScreen(
+    schedules: _operatingHours,
+    loading: _operatingHoursLoading,
+    error: _operatingHoursError,
+    onRefresh: _loadOperatingHours,
+    onSave: _saveOperatingHours,
+  );
+
   Widget _buildAccountPage() => _AdminAccountPage(
     session: widget.session,
     onLogout: _logout,
     showSettingsNotice: true,
+    onOperatingHours: () {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AdminOperatingHoursScreen(
+            schedules: _operatingHours,
+            loading: _operatingHoursLoading,
+            error: _operatingHoursError,
+            onRefresh: _loadOperatingHours,
+            onSave: _saveOperatingHours,
+          ),
+        ),
+      );
+    },
   );
 
   @override
@@ -463,11 +534,13 @@ class _AdminAccountPage extends StatelessWidget {
     required this.session,
     required this.onLogout,
     required this.showSettingsNotice,
+    required this.onOperatingHours,
   });
 
   final AuthSession session;
   final Future<void> Function() onLogout;
   final bool showSettingsNotice;
+  final VoidCallback onOperatingHours;
 
   @override
   Widget build(BuildContext context) {
@@ -500,6 +573,15 @@ class _AdminAccountPage extends StatelessWidget {
                 subtitle: Text('Pengaturan sistem belum tersedia.'),
               ),
             ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.schedule_outlined),
+              title: const Text('Jam Operasional'),
+              subtitle: const Text('Atur jadwal layanan per locker'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onOperatingHours,
+            ),
+          ),
           const SizedBox(height: AppSpace.s3),
           OutlinedButton.icon(
             onPressed: onLogout,

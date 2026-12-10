@@ -17,6 +17,9 @@ const {
 const {
     Timestamp
 } = require("firebase-admin/firestore");
+const {
+    getLockerOperatingStatus,
+} = require("../services/operatingHoursService");
 
 const router = express.Router();
 
@@ -29,11 +32,22 @@ router.get("/:controllerId/poll", requireDeviceAuth, async (req, res) => {
     try {
         const commands = await consumeCommands(db, controllerId);
         const qr_tokens = await collectQrTokens(db, controllerId);
+        const operating_hours = {};
+        const lockerSnapshot = await db
+            .collection("lockers")
+            .where("controllerId", "==", controllerId)
+            .get();
+        for (const doc of lockerSnapshot.docs) {
+            const locker = doc.data();
+            operating_hours[String(locker.lockerIndex)] =
+                await getLockerOperatingStatus(db, doc.id);
+        }
         await recordControllerHeartbeat(db, controllerId);
 
         return res.status(200).json({
             commands,
-            qr_tokens
+            qr_tokens,
+            operating_hours,
         });
     } catch (err) {
         console.error(err);
@@ -231,11 +245,22 @@ router.post("/:controllerId/sync", requireDeviceAuth, async (req, res) => {
         // Ambil commands + qr_tokens (sama seperti /poll)
         const commands = await consumeCommands(db, controllerId);
         const qr_tokens = await collectQrTokens(db, controllerId);
+        const operating_hours = {};
+        const lockerSnapshot = await db
+            .collection("lockers")
+            .where("controllerId", "==", controllerId)
+            .get();
+        for (const doc of lockerSnapshot.docs) {
+            const locker = doc.data();
+            operating_hours[String(locker.lockerIndex)] =
+                await getLockerOperatingStatus(db, doc.id);
+        }
         await recordControllerHeartbeat(db, controllerId);
 
         return res.status(200).json({
             commands,
-            qr_tokens
+            qr_tokens,
+            operating_hours,
         });
     } catch (err) {
         console.error("[sync] error:", err);

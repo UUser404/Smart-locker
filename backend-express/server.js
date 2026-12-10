@@ -25,6 +25,7 @@ app.use("/api/auth", require("./src/routes/auth"));
 app.use("/api/lockers", require("./src/routes/lockers"));
 app.use("/api/rentals", require("./src/routes/rentals"));
 app.use("/api/firmware", require("./src/routes/firmware"));
+app.use("/api/admin/operating-hours", require("./src/routes/operatingHours"));
 app.use("/api/admin", require("./src/routes/admin"));
 
 const PORT = process.env.PORT || 3000;

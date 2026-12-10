@@ -160,3 +160,42 @@ void tft_render_message(int idx, const char *line1, const char *line2) {
   tft[idx]->setCursor(20, 120);
   tft[idx]->println(line2);
 }
+
+static String formatNextOpenTime(const char *nextOpenAt) {
+  if (nextOpenAt == nullptr || strlen(nextOpenAt) < 16)
+    return "jam operasional berikutnya";
+
+  const char *timeStart = strchr(nextOpenAt, 'T');
+  if (timeStart == nullptr || strlen(timeStart) < 6)
+    return "jam operasional berikutnya";
+
+  int hour = (timeStart[1] - '0') * 10 + (timeStart[2] - '0');
+  int minute = (timeStart[4] - '0') * 10 + (timeStart[5] - '0');
+  hour = (hour + 7) % 24;
+
+  char formatted[6];
+  snprintf(formatted, sizeof(formatted), "%02d:%02d", hour, minute);
+  return String(formatted);
+}
+
+void tft_render_operating_closed(int idx, const char *nextOpenAt) {
+  if (idx < 0 || idx >= ACTIVE_LOCKERS || tft[idx] == nullptr)
+    return;
+
+  tft[idx]->fillScreen(TFT_BG_COLOR);
+  tft[idx]->setTextColor(TFT_TEXT_COLOR);
+  tft[idx]->setTextSize(2);
+
+  tft[idx]->setCursor(24, 62);
+  tft[idx]->println("Halo, layanan");
+
+  tft[idx]->setCursor(24, 102);
+  tft[idx]->println("Smart-locker akan");
+
+  tft[idx]->setCursor(24, 142);
+  tft[idx]->println("tersedia kembali");
+
+  tft[idx]->setCursor(24, 182);
+  tft[idx]->print("pukul ");
+  tft[idx]->println(formatNextOpenTime(nextOpenAt));
+}

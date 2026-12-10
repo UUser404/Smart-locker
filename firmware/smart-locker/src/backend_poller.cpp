@@ -11,6 +11,8 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
   for (int i = 0; i < NUM_LOCKERS; i++) {
     result.hasCommand[i] = false;
     result.qrTokens[i] = "";
+    result.operatingOpen[i] = true;
+    result.nextOpenAt[i] = "";
   }
 
   // Build URL
@@ -84,6 +86,20 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
     String key = String(i);
     if (tokens[key].is<const char *>()) {
       result.qrTokens[i] = tokens[key].as<const char *>();
+    }
+  }
+
+  JsonObject operatingHours = respDoc["operating_hours"].as<JsonObject>();
+  for (int i = 0; i < NUM_LOCKERS; i++) {
+    String key = String(i);
+    JsonObject status = operatingHours[key].as<JsonObject>();
+    if (status.isNull())
+      continue;
+
+    const char *mode = status["mode"] | "open";
+    result.operatingOpen[i] = strcmp(mode, "closed") != 0;
+    if (status["next_open_at"].is<const char *>()) {
+      result.nextOpenAt[i] = status["next_open_at"].as<const char *>();
     }
   }
 

@@ -2,6 +2,9 @@ const {
     db: defaultDb
 } = require("../firebase");
 const tokenStore = require("./tokenStoreService");
+const {
+    getLockerOperatingStatus,
+} = require("./operatingHoursService");
 
 // Ambil semua perintah pending dari locker-locker di satu controller
 async function consumeCommands(db, controllerId) {
@@ -12,10 +15,27 @@ async function consumeCommands(db, controllerId) {
 
     const commands = [];
     const batch = db.batch();
+    let hasUpdates = false;
 
+    const commandChecks = [];
     snapshot.forEach((doc) => {
         const locker = doc.data();
         if (locker.pendingCommand === "unlock") {
+            commandChecks.push({ doc, locker });
+        }
+    });
+
+    for (const {
+        doc,
+        locker
+    } of commandChecks) {
+        const operatingHours = await getLockerOperatingStatus(db, doc.id);
+        const allowActiveRentalEnd =
+            operatingHours.mode === "closed" &&
+            locker.pendingEnd === true &&
+            Boolean(locker.currentRentalId);
+
+        if (operatingHours.mode === "open" || allowActiveRentalEnd) {
             commands.push({
                 locker_index: locker.lockerIndex,
                 action: "unlock",
@@ -24,10 +44,16 @@ async function consumeCommands(db, controllerId) {
             batch.update(doc.ref, {
                 pendingCommand: null
             });
+            hasUpdates = true;
+        } else if (operatingHours.mode === "closed") {
+            batch.update(doc.ref, {
+                pendingCommand: null
+            });
+            hasUpdates = true;
         }
-    });
+    }
 
-    if (commands.length > 0) {
+    if (hasUpdates) {
         await batch.commit();
     }
 
