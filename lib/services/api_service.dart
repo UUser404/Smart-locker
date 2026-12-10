@@ -5,6 +5,7 @@ import '../models/session.dart';
 import '../models/rental_record.dart';
 import '../models/audit_log_record.dart';
 import '../models/controller_status.dart';
+import '../models/operating_hours_schedule.dart';
 
 // === KONFIGURASI BACKEND ===
 // Ganti sesuai domain backend kamu. Jangan pakai trailing slash.
@@ -132,6 +133,7 @@ class ApiService {
     if (res.statusCode == 401) {
       throw ApiException('Sesi berakhir, silakan login ulang', statusCode: 401);
     }
+
     if (res.statusCode == 403) {
       throw ApiException('Akses log audit ditolak', statusCode: 403);
     }
@@ -147,6 +149,80 @@ class ApiService {
     return logs
         .map((item) => AuditLogRecord.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  /// GET /api/admin/operating-hours (admin only)
+  Future<List<OperatingHoursSchedule>> fetchOperatingHours() async {
+    final res = await _client
+        .get(_uri('/admin/operating-hours'), headers: _headers(json: false))
+        .timeout(const Duration(seconds: 30));
+
+    if (res.statusCode == 401) {
+      throw ApiException('Sesi berakhir, silakan login ulang', statusCode: 401);
+    }
+    if (res.statusCode == 403) {
+      throw ApiException(
+        'Hanya admin yang dapat mengubah jam operasional',
+        statusCode: 403,
+      );
+    }
+    if (res.statusCode != 200) {
+      throw ApiException(
+        'Gagal memuat jam operasional (${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final schedules = body['schedules'] as List<dynamic>? ?? [];
+    return schedules
+        .map(
+          (item) =>
+              OperatingHoursSchedule.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  /// PUT /api/admin/operating-hours/{lockerId} (admin only)
+  Future<OperatingHoursSchedule> updateOperatingHours(
+    OperatingHoursSchedule schedule,
+  ) async {
+    final res = await _client
+        .put(
+          _uri(
+            '/admin/operating-hours/${Uri.encodeComponent(schedule.lockerId)}',
+          ),
+          headers: _headers(),
+          body: jsonEncode(schedule.toJson()),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    if (res.statusCode == 401) {
+      throw ApiException('Sesi berakhir, silakan login ulang', statusCode: 401);
+    }
+    if (res.statusCode == 403) {
+      throw ApiException(
+        'Hanya admin yang dapat mengubah jam operasional',
+        statusCode: 403,
+      );
+    }
+    if (res.statusCode == 400) {
+      throw ApiException(
+        'Rentang waktu tidak valid. Periksa setiap hari.',
+        statusCode: 400,
+      );
+    }
+    if (res.statusCode != 200) {
+      throw ApiException(
+        'Gagal menyimpan jam operasional (${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return OperatingHoursSchedule.fromJson(
+      body['schedule'] as Map<String, dynamic>,
+    );
   }
 
   /// POST /api/admin/lockers/{id}/resolve  (butuh JWT)

@@ -17,6 +17,7 @@ const state = {
   rentalId: null,
   uniqueCode: null,
   startedAt: null,
+  operatingHours: null,
   sessionTimer: null,
 };
 
@@ -34,6 +35,7 @@ function backToHome() {
   state.rentalId = null;
   state.uniqueCode = null;
   state.startedAt = null;
+  state.operatingHours = null;
   const currentUrl = new URL(window.location.href);
   if (currentUrl.searchParams.has("token")) {
     currentUrl.pathname = "/";
@@ -131,6 +133,8 @@ function customerErrorMessage(data, status, fallback) {
     LOCKER_NOT_EMPTY: "Locker sudah digunakan. Silakan pilih locker lain.",
     LOCKER_NOT_OCCUPIED:
       "Sewa locker ini sudah tidak aktif. Pindai QR lagi atau minta bantuan petugas.",
+    OUTSIDE_OPERATING_HOURS:
+      "Layanan tidak tersedia di luar jam operasional.",
     NO_ACTIVE_RENTAL: "Sesi sewa tidak ditemukan. Minta bantuan petugas locker.",
     RENTAL_NOT_FOUND: "Data sewa tidak ditemukan. Minta bantuan petugas locker.",
     INVALID_CODE: "Kode tidak cocok. Periksa kembali kode unik kamu.",
@@ -187,6 +191,7 @@ async function validateAndFetchStatus(lockerId, token) {
     document.getElementById("rent-locker-id").textContent = lockerId;
     document.getElementById("access-locker-id").textContent = lockerId;
     state.lockerStatus = data.status;
+    state.operatingHours = data.operating_hours || null;
     document.getElementById("access-status-label").textContent =
       data.status === "needs_attention" ? "perlu diperiksa" : "sedang disewa";
     document.getElementById("access-hint").textContent =
@@ -194,8 +199,18 @@ async function validateAndFetchStatus(lockerId, token) {
         ? "Locker ini tidak dapat disewa. Masukkan kode unik untuk mengambil barang dan mengakhiri sewa."
         : "Masukkan kode unik untuk membuka locker dan mengambil barangmu.";
 
-    // Render beda screen tergantung status
-    if (data.status === "empty") {
+    const outsideHours =
+      state.operatingHours?.mode === "closed";
+    const canEndActiveRental =
+      state.operatingHours?.can_end_active_rental === true;
+
+    if (outsideHours && data.status === "empty") {
+      showOutsideHours(canEndActiveRental);
+    } else if (outsideHours && data.status === "occupied" && canEndActiveRental) {
+      showOutsideHours(true);
+    } else if (outsideHours) {
+      showOutsideHours(false);
+    } else if (data.status === "empty") {
       showScreen("screen-rent-form");
     } else if (data.status === "occupied") {
       showScreen("screen-access-code");
@@ -203,6 +218,26 @@ async function validateAndFetchStatus(lockerId, token) {
       showScreen("screen-needs-attention");
     } else {
       showError("Status locker belum dapat ditampilkan. Coba pindai QR lagi.");
+    }
+
+    function formatNextOpen(value) {
+      if (!value) return "jam operasional berikutnya";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "jam operasional berikutnya";
+      return date.toLocaleString("id-ID", {
+        weekday: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta",
+      });
+    }
+
+    function showOutsideHours(canEndActiveRental) {
+      document.getElementById("outside-hours-next-open").textContent =
+        formatNextOpen(state.operatingHours?.next_open_at);
+      const accessButton = document.getElementById("btn-outside-hours-access");
+      accessButton.hidden = !canEndActiveRental;
+      showScreen("screen-outside-hours");
     }
   } catch (err) {
     showError(err.message || "Layanan sedang bermasalah. Coba lagi beberapa saat.");
@@ -244,6 +279,15 @@ document.getElementById("form-rent").addEventListener("submit", async (e) => {
     if (!res.ok) {
       if (data.code === "TOKEN_EXPIRED") {
         showScreen("screen-expired");
+        return;
+      }
+      if (data.code === "OUTSIDE_OPERATING_HOURS") {
+        errorEl.textContent = customerErrorMessage(
+          data,
+          res.status,
+          "Layanan belum tersedia pada jam ini.",
+        );
+        errorEl.hidden = false;
         return;
       }
       if (res.status === 409) {
@@ -327,6 +371,15 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
     const data = await readResponseJson(res);
 
     if (!res.ok) {
+      if (data.code === "OUTSIDE_OPERATING_HOURS") {
+        errorEl.textContent = customerErrorMessage(
+          data,
+          res.status,
+          "Akses lanjut sewa tidak tersedia di luar jam operasional.",
+        );
+        errorEl.hidden = false;
+        return;
+      }
       errorEl.textContent = customerErrorMessage(
         data,
         res.status,
@@ -348,7 +401,9 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
 
     const continueButton = document.querySelector('[data-action="choice-continue"]');
     const choiceHint = document.getElementById("choice-hint");
-    continueButton.hidden = state.lockerStatus === "needs_attention";
+    continueButton.hidden =
+      state.lockerStatus === "needs_attention" ||
+      state.operatingHours?.mode === "closed";
     choiceHint.textContent = state.lockerStatus === "needs_attention"
       ? "Locker perlu diperiksa. Ambil barang lalu akhiri sewa."
       : "Pilih untuk melanjutkan sewa atau mengakhiri sewa setelah mengambil barang.";
@@ -538,6 +593,13 @@ document.querySelector('[data-action="attention-access"]').addEventListener("cli
   document.getElementById("access-status-label").textContent = "perlu diperiksa";
   document.getElementById("access-hint").textContent =
     "Locker ini tidak dapat disewa. Masukkan kode unik untuk mengambil barang dan mengakhiri sewa.";
+  showScreen("screen-access-code");
+});
+
+document.querySelector('[data-action="outside-hours-access"]').addEventListener("click", () => {
+  document.getElementById("access-status-label").textContent = "sedang disewa";
+  document.getElementById("access-hint").textContent =
+    "Masukkan kode unik untuk mengambil barang dan mengakhiri sewa.";
   showScreen("screen-access-code");
 });
 
