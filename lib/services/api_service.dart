@@ -335,7 +335,7 @@ class ApiService {
 
   // ==================== DEVICE (FCM) ====================
 
-  /// POST /api/admin/register-device  (TANPA auth)
+  /// POST /api/admin/register-device  (butuh JWT petugas)
   Future<void> registerDevice({
     required String fcmToken,
     required String petugasId,
@@ -343,11 +343,20 @@ class ApiService {
     final res = await _client
         .post(
           _uri('/admin/register-device'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(),
           body: jsonEncode({'fcm_token': fcmToken, 'petugas_id': petugasId}),
         )
         .timeout(const Duration(seconds: 30));
 
+    if (res.statusCode == 401) {
+      throw ApiException('Sesi berakhir, silakan login ulang', statusCode: 401);
+    }
+    if (res.statusCode == 403) {
+      throw ApiException(
+        'Hanya petugas yang dapat mendaftarkan device',
+        statusCode: 403,
+      );
+    }
     if (res.statusCode != 200) {
       throw ApiException(
         'Gagal mendaftarkan device (${res.statusCode})',
