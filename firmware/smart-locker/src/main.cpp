@@ -6,9 +6,11 @@
 #include "tft_render.h"
 #include "wifi_client.h"
 #include <Arduino.h>
+#include <WiFi.h>
+#include <esp_mac.h>
 #include <esp_task_wdt.h>
 
-    unsigned long lastPollMs = 0;
+unsigned long lastPollMs = 0;
 String lastRenderedToken[NUM_LOCKERS]; // token terbaru dari backend
 String lastDrawnToken[NUM_LOCKERS];    // token yang sudah tergambar di TFT
 String lastRenderedNextOpen[NUM_LOCKERS];
@@ -35,12 +37,19 @@ int nextTftToRender = 0;
 // ============================================================
 // SETUP
 // ============================================================
-void setup() {
+void setup()
+{
   Serial.begin(115200);
   delay(1000);
 
+  // Pastikan WiFi STA aktif lebih dulu agar MAC address langsung terbaca
+  // meskipun wifi_init() belum dijalankan atau gagal konek.
+  WiFi.mode(WIFI_STA);
+
   Serial.println();
   Serial.println("================================");
+  Serial.print("MAC Address : ");
+  Serial.println(wifi_get_mac());
   Serial.println("Smart Locker Firmware v3.1 (sync)");
   Serial.println("================================");
   Serial.printf("[Sys] Build mode: %s\n", BUILD_MODE == BUILD_MODE_PRODUCTION
@@ -53,10 +62,8 @@ void setup() {
   // Pastikan semua relay OFF (terkunci) sebelum urusan WiFi yang bisa lama
   lock_init();
 
-  Serial.print("[Sys] MAC Address: ");
-  Serial.println(wifi_get_mac());
-
-  if (!wifi_init()) {
+  if (!wifi_init())
+  {
     Serial.println("[Sys] WiFi gagal. Restart...");
     delay(3000);
     ESP.restart();
@@ -76,7 +83,8 @@ void setup() {
   esp_task_wdt_add(NULL);
   Serial.printf("[Sys] Watchdog aktif: %d detik\n", WDT_TIMEOUT_SEC);
 
-  for (int i = 0; i < NUM_LOCKERS; i++) {
+  for (int i = 0; i < NUM_LOCKERS; i++)
+  {
     lastRenderedToken[i] = "";
     lastDrawnToken[i] = "";
     lastRenderedNextOpen[i] = "";
@@ -89,14 +97,16 @@ void setup() {
 // ============================================================
 // LOOP
 // ============================================================
-void loop() {
+void loop()
+{
   // Reset watchdog setiap loop
   esp_task_wdt_reset();
 
   // ============================================================
   // Auto-lock: jalan tiap loop, tidak menunggu interval sync / WiFi.
   // ============================================================
-  for (int i = 0; i < ACTIVE_LOCKERS; i++) {
+  for (int i = 0; i < ACTIVE_LOCKERS; i++)
+  {
 #if ENABLE_DOOR_SENSOR
     int t =
         door_check_transition(i); // harus dipanggil tiap loop untuk debounce
@@ -105,7 +115,8 @@ void loop() {
 #endif
     if (t == 1)
       openLatch[i] = true;
-    if (t != 0) {
+    if (t != 0)
+    {
       forceSync = true;
       Serial.printf("[Door] Locker %d: %s\n", i,
                     t == 1 ? "TERBUKA" : "TERTUTUP");
@@ -118,22 +129,27 @@ void loop() {
       doorSeenOpen[i] = true;
 
     bool relock = false;
-    if (t == -1 && doorSeenOpen[i]) {
+    if (t == -1 && doorSeenOpen[i])
+    {
       Serial.printf("[Lock] Locker %d: pintu tertutup -> kunci\n", i);
       relock = true;
-    } else if (millis() - unlockedAtMs[i] >= UNLOCK_HOLD_MS) {
+    }
+    else if (millis() - unlockedAtMs[i] >= UNLOCK_HOLD_MS)
+    {
       Serial.printf("[Lock] Locker %d: batas %d ms habis -> kunci\n", i,
                     UNLOCK_HOLD_MS);
       relock = true;
     }
 
-    if (relock) {
+    if (relock)
+    {
       lock_lock(i);
       waitingForClose[i] = false;
     }
   }
 
-  if (!wifi_check_and_reconnect()) {
+  if (!wifi_check_and_reconnect())
+  {
     delay(3000);
     return;
   }
@@ -152,15 +168,19 @@ void loop() {
   bool doorOpen[NUM_LOCKERS] = {false};
   bool solenoidOn[NUM_LOCKERS] = {false};
 
-  for (int i = 0; i < NUM_LOCKERS; i++) {
-    if (i < ACTIVE_LOCKERS) {
+  for (int i = 0; i < NUM_LOCKERS; i++)
+  {
+    if (i < ACTIVE_LOCKERS)
+    {
 #if ENABLE_DOOR_SENSOR
       doorOpen[i] = door_is_open(i) || openLatch[i];
 #else
       doorOpen[i] = false;
 #endif
       solenoidOn[i] = lock_is_unlocked(i);
-    } else {
+    }
+    else
+    {
       doorOpen[i] = false;
       solenoidOn[i] = false;
     }
@@ -181,9 +201,12 @@ void loop() {
   // ============================================================
   // Proses commands
   // ============================================================
-  for (int i = 0; i < NUM_LOCKERS; i++) {
-    if (sync.hasCommand[i]) {
-      if (i < ACTIVE_LOCKERS) {
+  for (int i = 0; i < NUM_LOCKERS; i++)
+  {
+    if (sync.hasCommand[i])
+    {
+      if (i < ACTIVE_LOCKERS)
+      {
         Serial.printf("[Cmd] Locker %d: UNLOCK\n", i);
         lock_open(i);
         waitingForClose[i] = true;
@@ -193,7 +216,9 @@ void loop() {
 #else
         doorSeenOpen[i] = false;
 #endif
-      } else {
+      }
+      else
+      {
         Serial.printf("[Cmd] Locker %d: unlock (SKIP - belum di-wire)\n", i);
       }
     }
@@ -202,19 +227,24 @@ void loop() {
   // ============================================================
   // Update token terbaru
   // ============================================================
-  for (int i = 0; i < ACTIVE_LOCKERS; i++) {
+  for (int i = 0; i < ACTIVE_LOCKERS; i++)
+  {
     if (sync.qrTokens[i].length() > 0 &&
-        sync.qrTokens[i] != lastRenderedToken[i]) {
+        sync.qrTokens[i] != lastRenderedToken[i])
+    {
       Serial.printf("[QR] Locker %d token: %s\n", i, sync.qrTokens[i].c_str());
       lastRenderedToken[i] = sync.qrTokens[i];
     }
   }
 
 #if ENABLE_TFT
-  for (int i = 0; i < ACTIVE_LOCKERS; i++) {
-    if (!sync.operatingOpen[i]) {
+  for (int i = 0; i < ACTIVE_LOCKERS; i++)
+  {
+    if (!sync.operatingOpen[i])
+    {
       if (!operatingClosedRendered[i] ||
-          sync.nextOpenAt[i] != lastRenderedNextOpen[i]) {
+          sync.nextOpenAt[i] != lastRenderedNextOpen[i])
+      {
         tft_render_operating_closed(i, sync.nextOpenAt[i].c_str());
         lastRenderedNextOpen[i] = sync.nextOpenAt[i];
         operatingClosedRendered[i] = true;
@@ -223,7 +253,8 @@ void loop() {
       continue;
     }
 
-    if (operatingClosedRendered[i]) {
+    if (operatingClosedRendered[i])
+    {
       operatingClosedRendered[i] = false;
       lastRenderedNextOpen[i] = "";
       lastDrawnToken[i] = "";
@@ -232,12 +263,14 @@ void loop() {
 
   // Gambar ulang HANYA kalau token berubah (hindari flicker),
   // maksimal 1 TFT per siklus sync supaya loop tidak lama terblokir.
-  for (int n = 0; n < ACTIVE_LOCKERS; n++) {
+  for (int n = 0; n < ACTIVE_LOCKERS; n++)
+  {
     int idx = (nextTftToRender + n) % ACTIVE_LOCKERS;
     if (!sync.operatingOpen[idx])
       continue;
     if (lastRenderedToken[idx].length() > 0 &&
-        lastRenderedToken[idx] != lastDrawnToken[idx]) {
+        lastRenderedToken[idx] != lastDrawnToken[idx])
+    {
       // 🔥 LANGSUNG PASSING URL DARI BACKEND
       tft_render_qr(idx, lastRenderedToken[idx].c_str());
       lastDrawnToken[idx] = lastRenderedToken[idx];

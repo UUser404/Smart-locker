@@ -163,6 +163,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     await Future.wait<void>([_loadReports(), _loadDeviceStatuses()]);
   }
 
+  Future<void> _refreshAdminData({bool silent = false}) async {
+    await Future.wait<void>([
+      _loadReports(silent: silent),
+      _loadDeviceStatuses(),
+      _loadAudit(),
+      _loadOperatingHours(),
+    ]);
+  }
+
   Future<void> _loadAudit() async {
     if (mounted) {
       setState(() {
