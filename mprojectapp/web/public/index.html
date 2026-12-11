@@ -60,6 +60,16 @@
       <button class="btn-secondary" data-action="back-to-home">Kembali</button>
     </section>
 
+    <!-- ===================== DI LUAR JAM OPERASIONAL ===================== -->
+    <section id="screen-outside-hours" class="screen">
+      <div class="icon-warning">⏱</div>
+      <h2>Layanan sedang tutup</h2>
+      <p>Halo, layanan Smart Locker akan tersedia kembali pada <strong id="outside-hours-next-open">jam operasional berikutnya</strong>.</p>
+      <p class="hint">Jika barangmu masih berada di locker, gunakan kode unik untuk mengambilnya dan mengakhiri sewa.</p>
+      <button class="btn-primary" id="btn-outside-hours-access" data-action="outside-hours-access" hidden>Saya menyewa locker ini</button>
+      <button class="btn-secondary" data-action="back-to-home">Kembali</button>
+    </section>
+
     <!-- ===================== FORM SEWA (locker kosong) ===================== -->
     <section id="screen-rent-form" class="screen">
       <h2>Sewa Locker <span id="rent-locker-id"></span></h2>

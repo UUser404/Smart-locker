@@ -8,9 +8,11 @@
 #include <Arduino.h>
 #include <esp_task_wdt.h>
 
-unsigned long lastPollMs = 0;
+    unsigned long lastPollMs = 0;
 String lastRenderedToken[NUM_LOCKERS]; // token terbaru dari backend
 String lastDrawnToken[NUM_LOCKERS];    // token yang sudah tergambar di TFT
+String lastRenderedNextOpen[NUM_LOCKERS];
+bool operatingClosedRendered[NUM_LOCKERS] = {false};
 bool waitingForClose[NUM_LOCKERS] = {false};
 bool doorSeenOpen[NUM_LOCKERS] = {false};
 unsigned long unlockedAtMs[NUM_LOCKERS] = {0};
@@ -77,6 +79,7 @@ void setup() {
   for (int i = 0; i < NUM_LOCKERS; i++) {
     lastRenderedToken[i] = "";
     lastDrawnToken[i] = "";
+    lastRenderedNextOpen[i] = "";
     waitingForClose[i] = false;
   }
 
@@ -208,10 +211,31 @@ void loop() {
   }
 
 #if ENABLE_TFT
+  for (int i = 0; i < ACTIVE_LOCKERS; i++) {
+    if (!sync.operatingOpen[i]) {
+      if (!operatingClosedRendered[i] ||
+          sync.nextOpenAt[i] != lastRenderedNextOpen[i]) {
+        tft_render_operating_closed(i, sync.nextOpenAt[i].c_str());
+        lastRenderedNextOpen[i] = sync.nextOpenAt[i];
+        operatingClosedRendered[i] = true;
+        lastDrawnToken[i] = "";
+      }
+      continue;
+    }
+
+    if (operatingClosedRendered[i]) {
+      operatingClosedRendered[i] = false;
+      lastRenderedNextOpen[i] = "";
+      lastDrawnToken[i] = "";
+    }
+  }
+
   // Gambar ulang HANYA kalau token berubah (hindari flicker),
   // maksimal 1 TFT per siklus sync supaya loop tidak lama terblokir.
   for (int n = 0; n < ACTIVE_LOCKERS; n++) {
     int idx = (nextTftToRender + n) % ACTIVE_LOCKERS;
+    if (!sync.operatingOpen[idx])
+      continue;
     if (lastRenderedToken[idx].length() > 0 &&
         lastRenderedToken[idx] != lastDrawnToken[idx]) {
       // 🔥 LANGSUNG PASSING URL DARI BACKEND
