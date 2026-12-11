@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/controller_status.dart';
+import '../models/audit_log_record.dart';
 import '../models/locker.dart';
 import '../models/rental_record.dart';
 import '../theme/app_theme.dart';
@@ -13,7 +14,11 @@ class AdminAnalyticsScreen extends StatelessWidget {
     required this.rentals,
     required this.lockers,
     this.deviceStatuses = const [],
+    this.auditLogs = const [],
     this.deviceError,
+    this.auditError,
+    this.auditLoading = false,
+    this.onViewAllAudit,
     required this.loading,
     required this.error,
     required this.onRefresh,
@@ -25,7 +30,11 @@ class AdminAnalyticsScreen extends StatelessWidget {
   final List<RentalRecord> rentals;
   final List<Locker> lockers;
   final List<ControllerStatus> deviceStatuses;
+  final List<AuditLogRecord> auditLogs;
   final String? deviceError;
+  final String? auditError;
+  final bool auditLoading;
+  final VoidCallback? onViewAllAudit;
   final bool loading;
   final String? error;
   final Future<void> Function() onRefresh;
@@ -38,6 +47,18 @@ class AdminAnalyticsScreen extends StatelessWidget {
     for (final rental in rentals) {
       if (rental.lockerId == locker.lockerId && rental.endedAt == null) {
         return '${rental.nama} · ${rental.noHp}';
+      }
+    }
+    return null;
+  }
+
+  RentalRecord? _activeRentalFor(Locker locker) {
+    for (final rental in rentals) {
+      if (rental.lockerId == locker.lockerId &&
+          rental.endedAt == null &&
+          (locker.currentRentalId == null ||
+              rental.rentalId == locker.currentRentalId)) {
+        return rental;
       }
     }
     return null;
@@ -196,7 +217,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
       const SizedBox(height: AppSpace.s4),
       const _DataAvailabilityCard(
         title: 'Aktivitas terbaru',
-        message: 'Log kejadian belum disediakan oleh API.',
+        message: 'Buka menu Log Audit untuk melihat tindakan yang tercatat.',
       ),
     ];
   }
@@ -275,17 +296,26 @@ class AdminAnalyticsScreen extends StatelessWidget {
                       return _AdminWebLockerCard(
                         locker: locker,
                         tenantName: _tenantFor(locker),
+                        deviceStatus: _deviceStatusFor(locker),
                         onTap: () => _showLockerDetails(context, locker),
                       );
                     },
                   ),
                 const SizedBox(height: AppSpace.s4),
-                const _UsageUnavailableCard(),
+                _UsageChart(rentals: rentals),
               ],
             ),
           ),
           const SizedBox(width: AppSpace.s4),
-          const Expanded(flex: 5, child: _EventsUnavailablePanel()),
+          Expanded(
+            flex: 5,
+            child: _RecentEventsPanel(
+              logs: auditLogs,
+              loading: auditLoading,
+              error: auditError,
+              onViewAll: onViewAllAudit,
+            ),
+          ),
         ],
       ),
     ];
@@ -300,6 +330,9 @@ class AdminAnalyticsScreen extends StatelessWidget {
           startedAt.month == now.month &&
           startedAt.day == now.day;
     }).length;
+    final emergencyCount = auditLogs
+        .where((log) => log.action == 'emergency_open')
+        .length;
 
     return GridView(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -334,10 +367,14 @@ class AdminAnalyticsScreen extends StatelessWidget {
         ),
         DesignMetricCard(
           label: 'Buka darurat',
-          value: '—',
+          value: auditError != null || (auditLoading && auditLogs.isEmpty)
+              ? '—'
+              : '$emergencyCount',
           style: AppStatus.danger,
           valueColor: AppColors.dangerMain,
-          supportingText: 'Log audit belum tersedia',
+          supportingText: auditError == null
+              ? 'Permintaan di log terbaru'
+              : 'Log audit tidak dapat dimuat',
         ),
       ],
     );
@@ -379,51 +416,334 @@ class AdminAnalyticsScreen extends StatelessWidget {
   }
 
   void _showLockerDetails(BuildContext context, Locker locker) {
-    final style = lockerStatusStyle(locker.status);
+    final deviceStatus = _deviceStatusFor(locker);
+    final activeRental = _activeRentalFor(locker);
+    if (MediaQuery.sizeOf(context).width >= 1024) {
+      showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: MaterialLocalizations.of(
+          context,
+        ).modalBarrierDismissLabel,
+        barrierColor: AppColors.neutralInk.withValues(alpha: 0.32),
+        transitionDuration: AppMotion.base,
+        pageBuilder: (context, animation, secondaryAnimation) {
+          final width = MediaQuery.sizeOf(context).width;
+          return SafeArea(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                width: width >= 1280 ? 416 : width * 0.42,
+                margin: const EdgeInsets.all(AppSpace.s3),
+                child: Material(
+                  color: AppColors.neutralSurface,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  clipBehavior: Clip.antiAlias,
+                  child: _LockerDetailsPanel(
+                    locker: locker,
+                    deviceStatus: deviceStatus,
+                    activeRental: activeRental,
+                    onClose: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+        transitionBuilder: (context, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.08, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      );
+      return;
+    }
+
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.s4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.78,
+          child: _LockerDetailsPanel(
+            locker: locker,
+            deviceStatus: deviceStatus,
+            activeRental: activeRental,
+            onClose: () => Navigator.of(context).pop(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LockerDetailsPanel extends StatelessWidget {
+  const _LockerDetailsPanel({
+    required this.locker,
+    required this.deviceStatus,
+    required this.activeRental,
+    required this.onClose,
+  });
+
+  final Locker locker;
+  final ControllerStatus? deviceStatus;
+  final RentalRecord? activeRental;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = lockerStatusStyle(locker.status);
+    final deviceLabel = locker.controllerId == null
+        ? 'Belum ditautkan'
+        : deviceStatus == null
+        ? 'Status belum tersedia'
+        : deviceStatus!.online
+        ? 'Online'
+        : 'Offline';
+    final deviceStyle = deviceStatus == null
+        ? AppStatus.warning
+        : deviceStatus!.online
+        ? AppStatus.success
+        : AppStatus.danger;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.s5,
+            AppSpace.s4,
+            AppSpace.s3,
+            AppSpace.s3,
+          ),
+          child: Row(
             children: [
-              Text(locker.lockerId, style: AppType.title),
-              const SizedBox(height: AppSpace.s2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Detail locker',
+                      style: AppType.caption.copyWith(
+                        color: AppColors.neutralTextMuted,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s1),
+                    Text(locker.lockerId, style: AppType.title),
+                  ],
+                ),
+              ),
               DesignStatusBadge(
                 label: lockerStatusLabel(locker.status),
                 style: style,
               ),
-              const SizedBox(height: AppSpace.s4),
-              if (locker.status == LockerStatus.occupied) ...[
-                Text(
-                  'Durasi sewa · ${locker.displayDuration}',
-                  style: AppType.bodyStrong,
-                ),
-                const SizedBox(height: AppSpace.s2),
-                Text(
-                  _tenantFor(locker) ?? 'Data penyewa tidak tersedia',
-                  style: AppType.bodySm,
-                ),
-              ] else
-                Text(
-                  locker.status == LockerStatus.needsAttention
-                      ? 'Perhatian sejak ${locker.needsAttentionSinceLabel}'
-                      : 'Locker siap disewa.',
-                  style: AppType.bodySm,
-                ),
-              const SizedBox(height: AppSpace.s4),
-              Text(
-                locker.controllerId == null
-                    ? 'ESP32 belum terdaftar untuk locker ini.'
-                    : 'ESP32 ${_deviceStatusFor(locker)?.online == true ? 'online' : 'offline'}'
-                          ' · ${_deviceStatusFor(locker)?.lastSeenAt == null ? 'belum pernah tersambung' : 'sinkron terakhir ${_deviceStatusFor(locker)!.lastSeenAt!.toLocal()}'}',
-                style: const TextStyle(color: AppColors.neutralTextMuted),
+              const SizedBox(width: AppSpace.s2),
+              IconButton(
+                onPressed: onClose,
+                tooltip: 'Tutup detail',
+                icon: const Icon(Icons.close),
               ),
             ],
           ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpace.s5),
+            children: [
+              _DetailSection(
+                title: 'Status locker',
+                child: _DetailCard(
+                  icon: locker.status == LockerStatus.needsAttention
+                      ? Icons.warning_amber_rounded
+                      : locker.status == LockerStatus.occupied
+                      ? Icons.lock_clock_outlined
+                      : Icons.check_circle_outline,
+                  color: style.main,
+                  title: switch (locker.status) {
+                    LockerStatus.empty => 'Siap disewa',
+                    LockerStatus.occupied => 'Sesi sedang berjalan',
+                    LockerStatus.needsAttention => 'Perlu perhatian',
+                  },
+                  subtitle: switch (locker.status) {
+                    LockerStatus.empty => 'Locker tidak memiliki sesi aktif.',
+                    LockerStatus.occupied =>
+                      'Durasi sewa · ${locker.displayDuration}',
+                    LockerStatus.needsAttention =>
+                      'Pintu terbuka · ${locker.displayDuration}\n'
+                          'Perhatian sejak ${locker.needsAttentionSinceLabel}',
+                  },
+                ),
+              ),
+              if (activeRental != null ||
+                  locker.status == LockerStatus.occupied) ...[
+                const SizedBox(height: AppSpace.s4),
+                _DetailSection(
+                  title: 'Penyewa aktif',
+                  child: _DetailCard(
+                    icon: Icons.person_outline,
+                    color: AppColors.infoMain,
+                    title: activeRental?.nama ?? 'Data penyewa tidak tersedia',
+                    subtitle: activeRental == null
+                        ? locker.currentRentalId == null
+                              ? 'Data sesi aktif belum tersedia.'
+                              : 'Sesi ${locker.currentRentalId} · detail belum tersedia.'
+                        : '${activeRental!.noHp}\n'
+                              'Sesi ${activeRental!.rentalId} · mulai '
+                              '${_formatDateTime(activeRental!.startedAt)}',
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpace.s4),
+              _DetailSection(
+                title: 'Perangkat ESP32',
+                child: _DetailCard(
+                  icon: deviceStatus?.online == true
+                      ? Icons.sensors_outlined
+                      : Icons.sensors_off_outlined,
+                  color: deviceStyle.main,
+                  title: locker.controllerId ?? 'ESP32 belum ditautkan',
+                  subtitle: locker.controllerId == null
+                      ? 'Perangkat belum ditautkan ke locker ini.'
+                      : deviceStatus == null
+                      ? 'Data heartbeat perangkat belum tersedia.'
+                      : 'Sinkron terakhir · ${_formatLastSeen(deviceStatus!.lastSeenAt)}'
+                            '\nInterval status · ${deviceStatus!.onlineWindowSeconds} detik',
+                  trailing: locker.controllerId == null
+                      ? null
+                      : DesignStatusBadge(
+                          label: deviceLabel,
+                          style: deviceStyle,
+                        ),
+                ),
+              ),
+              const SizedBox(height: AppSpace.s4),
+              Card(
+                color: AppColors.neutralSurfaceMuted,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.s3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.info_outline,
+                        size: 18,
+                        color: AppColors.neutralTextMuted,
+                      ),
+                      const SizedBox(width: AppSpace.s2),
+                      Expanded(
+                        child: Text(
+                          'Status perangkat mengikuti heartbeat terakhir dari backend; '
+                          'detail ini tidak mengonfirmasi posisi fisik solenoid.',
+                          style: AppType.caption.copyWith(
+                            color: AppColors.neutralTextMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatLastSeen(DateTime? value) {
+    if (value == null) return 'Belum pernah tersambung';
+    final difference = DateTime.now().difference(value);
+    if (difference.inSeconds < 5) return 'Baru saja';
+    if (difference.inMinutes < 1) return '${difference.inSeconds} detik lalu';
+    if (difference.inHours < 1) return '${difference.inMinutes} menit lalu';
+    return _formatDateTime(value);
+  }
+
+  String _formatDateTime(DateTime value) {
+    final local = value.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/'
+        '${local.month.toString().padLeft(2, '0')}/${local.year} '
+        '${local.hour.toString().padLeft(2, '0')}:'
+        '${local.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _DetailSection extends StatelessWidget {
+  const _DetailSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: AppType.bodyStrong),
+        const SizedBox(height: AppSpace.s2),
+        child,
+      ],
+    );
+  }
+}
+
+class _DetailCard extends StatelessWidget {
+  const _DetailCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.s3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: color),
+            const SizedBox(width: AppSpace.s2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppType.bodyStrong),
+                  const SizedBox(height: AppSpace.s1),
+                  Text(
+                    subtitle,
+                    style: AppType.caption.copyWith(
+                      color: AppColors.neutralTextBody,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: AppSpace.s2),
+              trailing!,
+            ],
+          ],
         ),
       ),
     );
@@ -481,7 +801,7 @@ class _AttentionBanner extends StatelessWidget {
                       style: AppType.bodyStrong,
                     ),
                     Text(
-                      '$count locker perlu perhatian · status ESP32 belum tersedia dari API',
+                      '$count locker perlu perhatian · koneksi ESP32 ditampilkan per locker',
                       style: AppType.caption.copyWith(
                         color: AppColors.neutralTextMuted,
                       ),
@@ -512,11 +832,13 @@ class _AdminWebLockerCard extends StatelessWidget {
   const _AdminWebLockerCard({
     required this.locker,
     required this.tenantName,
+    required this.deviceStatus,
     required this.onTap,
   });
 
   final Locker locker;
   final String? tenantName;
+  final ControllerStatus? deviceStatus;
   final VoidCallback onTap;
 
   @override
@@ -613,17 +935,29 @@ class _AdminWebLockerCard extends StatelessWidget {
               const Divider(height: AppSpace.s3),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.sensors_outlined,
                     size: 14,
-                    color: AppColors.neutralTextMuted,
+                    color: deviceStatus == null
+                        ? AppColors.neutralTextMuted
+                        : deviceStatus!.online
+                        ? AppColors.successMain
+                        : AppColors.dangerMain,
                   ),
                   const SizedBox(width: AppSpace.s1),
                   Expanded(
                     child: Text(
-                      'Status ESP32 belum tersedia',
+                      deviceStatus == null
+                          ? 'ESP32 belum terdaftar'
+                          : '${deviceStatus!.controllerId} · '
+                                '${deviceStatus!.online ? 'Online' : 'Offline'}'
+                                ' · ${_lastSeenLabel(deviceStatus!.lastSeenAt)}',
                       style: AppType.micro.copyWith(
-                        color: AppColors.neutralTextMuted,
+                        color: deviceStatus == null
+                            ? AppColors.neutralTextMuted
+                            : deviceStatus!.online
+                            ? AppColors.successText
+                            : AppColors.dangerMain,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -647,43 +981,164 @@ class _AdminWebLockerCard extends StatelessWidget {
       ),
     );
   }
+
+  String _lastSeenLabel(DateTime? value) {
+    if (value == null) return 'belum pernah tersambung';
+    final seconds = DateTime.now().difference(value).inSeconds;
+    if (seconds < 5) return 'baru saja';
+    if (seconds < 60) return '$seconds dtk lalu';
+    return '${seconds ~/ 60} mnt lalu';
+  }
 }
 
-class _EventsUnavailablePanel extends StatelessWidget {
-  const _EventsUnavailablePanel();
+class _RecentEventsPanel extends StatelessWidget {
+  const _RecentEventsPanel({
+    required this.logs,
+    required this.loading,
+    required this.error,
+    required this.onViewAll,
+  });
+
+  final List<AuditLogRecord> logs;
+  final bool loading;
+  final String? error;
+  final VoidCallback? onViewAll;
 
   @override
   Widget build(BuildContext context) {
+    final recent = [...logs]
+      ..sort((a, b) {
+        final aTime = a.occurredAt?.millisecondsSinceEpoch ?? 0;
+        final bTime = b.occurredAt?.millisecondsSinceEpoch ?? 0;
+        return bTime.compareTo(aTime);
+      });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const DesignSectionHeader(title: 'Kejadian terbaru'),
+        DesignSectionHeader(
+          title: 'Kejadian terbaru',
+          trailing: TextButton(
+            onPressed: onViewAll,
+            child: const Text('Lihat semua'),
+          ),
+        ),
         const SizedBox(height: AppSpace.s2),
         Card(
           child: SizedBox(
             height: 414,
             width: double.infinity,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpace.s4),
-              child: const DesignEmptyState(
-                icon: Icons.event_note_outlined,
-                title: 'Log kejadian belum tersedia',
-                message:
-                    'Server belum menyediakan endpoint aktivitas dan audit. Data contoh tidak ditampilkan.',
-              ),
-            ),
+            child: error != null
+                ? Padding(
+                    padding: const EdgeInsets.all(AppSpace.s4),
+                    child: DesignEmptyState(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'Log audit tidak dapat dimuat',
+                      message: error!,
+                    ),
+                  )
+                : loading && recent.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : recent.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(AppSpace.s4),
+                    child: DesignEmptyState(
+                      icon: Icons.event_note_outlined,
+                      title: 'Belum ada aktivitas tercatat',
+                      message:
+                          'Aktivitas perangkat yang tidak dicatat sebagai audit tidak ditampilkan di sini.',
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(AppSpace.s3),
+                    itemCount: recent.length > 6 ? 6 : recent.length,
+                    separatorBuilder: (_, _) =>
+                        const Divider(height: AppSpace.s3),
+                    itemBuilder: (context, index) {
+                      final log = recent[index];
+                      final isEmergency = log.action == 'emergency_open';
+                      final time = log.occurredAt?.toLocal();
+                      final timeLabel = time == null
+                          ? 'Waktu tidak tersedia'
+                          : '${time.hour.toString().padLeft(2, '0')}:'
+                                '${time.minute.toString().padLeft(2, '0')} · '
+                                '${log.actorName ?? log.actorUsername ?? 'Sistem'}'
+                                '${log.result == null ? '' : ' · ${_resultLabel(log.result)}'}';
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            isEmergency
+                                ? Icons.lock_open_outlined
+                                : Icons.check_circle_outline,
+                            color: isEmergency
+                                ? AppColors.dangerMain
+                                : AppColors.successMain,
+                            size: 18,
+                          ),
+                          const SizedBox(width: AppSpace.s2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${log.lockerId ?? 'Sistem'} · ${log.title}',
+                                  style: AppType.bodyStrong,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  timeLabel,
+                                  style: AppType.caption.copyWith(
+                                    color: AppColors.neutralTextMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
           ),
         ),
       ],
     );
   }
+
+  String _resultLabel(String? result) => switch (result) {
+    'queued' => 'Perintah diantrekan',
+    'resolved' => 'Ditangani',
+    'failed' => 'Gagal',
+    null => '',
+    _ => result,
+  };
 }
 
-class _UsageUnavailableCard extends StatelessWidget {
-  const _UsageUnavailableCard();
+class _UsageChart extends StatelessWidget {
+  const _UsageChart({required this.rentals});
+
+  final List<RentalRecord> rentals;
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final startOfRange = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 6));
+    final hourlyCounts = List<int>.filled(24, 0);
+    for (final rental in rentals) {
+      final startedAt = rental.startedAt.toLocal();
+      if (!startedAt.isBefore(startOfRange) && !startedAt.isAfter(now)) {
+        hourlyCounts[startedAt.hour]++;
+      }
+    }
+    final recentCount = hourlyCounts.fold<int>(0, (sum, value) => sum + value);
+    final maxCount = hourlyCounts.fold<int>(0, (max, value) {
+      return value > max ? value : max;
+    });
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpace.s4),
@@ -704,15 +1159,88 @@ class _UsageUnavailableCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpace.s4),
-            SizedBox(
-              height: 200,
-              child: DesignEmptyState(
-                icon: Icons.bar_chart_outlined,
-                title: 'Grafik belum tersedia',
-                message:
-                    'API belum menyediakan agregasi sewa per jam atau per hari.',
+            if (recentCount == 0)
+              const SizedBox(
+                height: 200,
+                child: DesignEmptyState(
+                  icon: Icons.bar_chart_outlined,
+                  title: 'Belum ada sewa dalam 7 hari terakhir',
+                  message: 'Grafik akan terisi setelah sesi sewa tercatat.',
+                ),
+              )
+            else
+              SizedBox(
+                height: 200,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: List.generate(24, (hour) {
+                          final count = hourlyCounts[hour];
+                          final fraction = maxCount == 0
+                              ? 0.0
+                              : count / maxCount;
+                          return Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
+                              child: Tooltip(
+                                message: '$hour:00 · $count sesi',
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: FractionallySizedBox(
+                                    heightFactor: maxCount == 0
+                                        ? 0.025
+                                        : fraction,
+                                    widthFactor: 0.78,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: count == maxCount && count > 0
+                                            ? AppColors.brandPrimary
+                                            : AppColors.infoContainer,
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                              top: Radius.circular(5),
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s2),
+                    Row(
+                      children: List.generate(
+                        24,
+                        (hour) => Expanded(
+                          child: Text(
+                            hour % 3 == 0
+                                ? hour.toString().padLeft(2, '0')
+                                : '',
+                            textAlign: TextAlign.center,
+                            style: AppType.micro.copyWith(
+                              color: AppColors.neutralTextMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s1),
+                    Text(
+                      'Jumlah sesi dimulai per jam · $recentCount sesi dalam rentang ini',
+                      style: AppType.micro.copyWith(
+                        color: AppColors.neutralTextMuted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),

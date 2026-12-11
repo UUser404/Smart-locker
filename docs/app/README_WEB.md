@@ -1,5 +1,10 @@
 \# Smart Locker — Web Pelanggan (Flutter Web)
 
+> **Panduan historis:** web pelanggan yang aktif saat ini berupa HTML/CSS/JS di
+> `mprojectapp/web/public`, bukan Flutter Web. QR dibaca dengan kamera bawaan
+> HP untuk membuka URL; halaman web tidak meminta akses kamera untuk memindai.
+> Gunakan panduan ini hanya untuk konteks upaya Flutter Web sebelumnya.
+
 
 
 Halaman web pelanggan, dibangun pakai Flutter supaya gaya kode \& komponen

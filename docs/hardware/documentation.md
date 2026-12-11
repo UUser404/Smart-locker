@@ -1,4 +1,9 @@
-Berikut adalah rancangan perancangan *wiring* dan rangkaian elektronika untuk sistem Smart Locker IoT yang dipegang oleh Alfian, disesuaikan dengan daftar komponen pada RAB (`hardware/RAB.xlsx`) dan arsitektur kontrol ESP32:
+> **Dokumen historis, bukan acuan perakitan.** Daftar komponen dan pin mapping
+> di bawah memuat rancangan lama yang sudah digantikan. Gunakan
+> [panduan wiring terkini](HARDWARE_WIRING_GUIDE.md) dan verifikasi rakitan
+> sebelum menghubungkan daya.
+
+Berikut adalah rancangan perancangan *wiring* dan rangkaian elektronika untuk sistem Smart Locker IoT yang dipegang oleh Alfian, disesuaikan dengan daftar komponen pada [RAB](../../hardware/RAB%20PROJECT%20SMART%20LOCKER.xlsx) dan arsitektur kontrol ESP32:
 
 ---
 

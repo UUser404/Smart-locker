@@ -1,119 +1,79 @@
-# Dokumentasi Smart Locker IoT
+# Peta Dokumentasi Smart Locker
 
-Index lengkap dokumentasi proyek Smart Locker IoT.
+Dokumentasi dikelompokkan menurut bidang kerja. Dokumen lintas komponen tetap
+di tingkat bersama; detail backend, firmware, perangkat keras, dan aplikasi
+berada pada folder masing-masing.
 
-## Untuk Siapa?
+## Acuan lintas komponen
 
-- **Tim pengembang** (Galuh, Alfian, Reza) — referensi harian
-- **Dosen penguji** — konteks proyek & keputusan teknis
-- **Stakeholder** — gambaran umum sistem
+| Topik | Acuan | Catatan |
+|---|---|---|
+| Kebutuhan formal | [SKPL](SKPL%20Smart%20Locker%20IoT-final.docx) | Addendum di bagian akhir mengesampingkan pernyataan lama yang bertentangan. |
+| Kontrak integrasi | [API](API.md) | Acuan route, autentikasi, request/response, dan alur QR. |
+| Konteks dan arsitektur historis | [Development guide](architecture/DEVELOPMENT_GUIDE.md) | Bukan spesifikasi aktif; periksa terhadap kontrak API dan implementasi. |
+| Keputusan tim | [Log keputusan](decisions/) | Catatan keputusan desain dan alur QR. |
+| Status implementasi | [Rekap backend/firmware](status/DOKUMENTASI_PROGRESS_BACKEND.md) | Snapshot status; verifikasi tanggal dan hasil uji. |
+| Kebutuhan pengguna | [Elisitasi stakeholder](elisitasi/) | Sumber wawancara, bukan keputusan implementasi. |
 
----
+### Konflik dan batas yang diketahui
 
-## Daftar Dokumen
+- Kamera bawaan HP membuka URL QR; pemindaian melalui kamera di dalam web
+  bukan alur yang dipilih. Lihat [keputusan QR](decisions/CR_SCAN_BARU.md).
+- Target prototipe adalah dua locker, tetapi konfigurasi firmware checkout
+  mengaktifkan satu. Verifikasi rakitan sebelum menyatakan kapasitas operasional.
+- `/sync` adalah jalur firmware utama; `/poll` dan `/report` tetap kompatibilitas.
+- Endpoint `register-device` wajib JWT dengan role `petugas`.
+- Bedakan status “direncanakan”, “diimplementasikan”, “teruji”, dan “dideploy”.
 
-### 📋 Konsep & Requirement
+## Dokumentasi per bidang
 
-| Dokumen                                                                    | Deskripsi                                                          |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [SKPL Smart Locker IoT-final.docx](SKPL%20Smart%20Locker%20IoT-final.docx) | Spesifikasi Kebutuhan Perangkat Lunak (20 functional requirements) |
-| [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md)                               | Konsep lengkap: 5W1H, arsitektur, RAB, alur pengerjaan             |
-| [API.md](API.md)                                                           | Kontrak resmi endpoint backend ↔ firmware ↔ web ↔ app              |
+### Backend — [folder backend](backend/)
 
-### 🏗️ Backend
+- [Desain notifikasi](backend/DESAIN_NOTIFIKASI.md)
+- [Integrasi Flutter–Firestore–Express](backend/DOKUMEN_FLUTTER_FIRESTORE-EXPRESS.md)
+- [Proposal penambahan API](backend/PROPOSAL_API_ADDITION.md) — proposal bukan bukti endpoint sudah diterapkan.
 
-| Dokumen                     | Lokasi                                                                                     | Deskripsi                 |
-| --------------------------- | ------------------------------------------------------------------------------------------ | ------------------------- |
-| Progress backend & firmware | [../firmware/DOKUMENTASI_PROGRESS_BACKEND.md](../firmware/DOKUMENTASI_PROGRESS_BACKEND.md) | Progress 5 batch + 5 fase |
-| Backend source code         | [../backend-express/](../backend-express/)                                                 | Express + Firestore       |
+### Firmware — [folder firmware](firmware/)
 
-### 🔧 Firmware
+- [Dokumentasi firmware](firmware/smart_locker_firmware_documentation.md)
+- [Kode firmware](../firmware/smart-locker/) — implementasi aktual dan konfigurasi build.
 
-| Dokumen               | Lokasi                                                                                                   | Deskripsi                                |
-| --------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Dokumentasi firmware  | [../firmware/smart_locker_firmware_documentation.md](../firmware/smart_locker_firmware_documentation.md) | Firmware ESP32 v3.1                      |
-| Hardware wiring guide | [../firmware/HARDWARE_WIRING_GUIDE.md](../firmware/HARDWARE_WIRING_GUIDE.md)                             | Wiring guide untuk tim hardware (Alfian) |
-| Firmware source code  | [../firmware/smart-locker/](../firmware/smart-locker/)                                                   | Project PlatformIO                       |
+### Hardware — [folder hardware](hardware/)
 
-### 📱 Web & App (Reza)
+- [Panduan wiring terkini](hardware/HARDWARE_WIRING_GUIDE.md)
+- [Dokumentasi hardware lama](hardware/documentation.md) — rujuk wiring terkini sebelum merakit.
+- [RAB](../hardware/RAB%20PROJECT%20SMART%20LOCKER.xlsx)
 
-| Dokumen              | Lokasi                                                   | Deskripsi                |
-| -------------------- | -------------------------------------------------------- | ------------------------ |
-| Progress app petugas | [../DOKUMENTASI_PROGRESS.md](../DOKUMENTASI_PROGRESS.md) | Progress Flutter Android |
-| Setup web pelanggan  | [../README_WEB.md](../README_WEB.md)                     | Flutter Web              |
-| Dokumentasi Flutter  | [dokumentasi flutter/](dokumentasi%20flutter/)           | Folder referensi Flutter |
+### Aplikasi — [folder app](app/)
 
-### 🎯 Demo & Presentasi
+- [Progress dan hasil uji Flutter](app/DOKUMENTASI_PROGRESS.md)
+- [Panduan Flutter](app/README.md)
+- [Rancangan UI Flutter](app/REDESAIN_UI_FLUTTER.md)
+- [Design system Flutter](app/ChangeRequest_flutter/DESIGN_SYSTEM.md)
+- [Panduan Flutter Web historis](app/README_WEB.md); web pelanggan aktif berada di `mprojectapp/web/public`.
+- [Web pelanggan](../mprojectapp/web/public/)
 
-| Dokumen                                                                                        | Deskripsi                                                      |
-| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [CHEAT_SHEET_DEMO.md](CHEAT_SHEET_DEMO.md)                                                     | Panduan demo hari H (persiapan + alur + troubleshooting + FAQ) |
-| [Diagram Alur Smart Locker.docx](Diagram%20Alur%20Smart%20Locker.docx)                         | Diagram arsitektur & alur untuk slide                          |
-| [Alur Data dan Komponen Smart Locker.docx](Alur%20Data%20dan%20Komponen%20Smart%20Locker.docx) | Alur data & komponen sistem                                    |
+## Arsitektur, keputusan, dan materi pendukung
 
-### 📊 Elisitasi & Stakeholder
+- [Diagram alur](architecture/Diagram%20Alur%20Smart%20Locker.docx)
+- [Alur data dan komponen](architecture/Alur%20Data%20dan%20Komponen%20Smart%20Locker.docx)
+- [Rekap backend dan rencana firmware lama](../firmware/Rekap-Status-Backend-dan-Rencana-Firmware.docx)
+- [Format SKPL](Format_SKPL.docx) — template, bukan sumber kebutuhan.
+- [Catatan demo](cheat_sheet_demo.md) — periksa status dan keamanan sebelum dibagikan.
+- [Keterbatasan platform](keterbatasan-platform.md)
+- [Riwayat perbaikan QR](bug-then-solved/laporan_perbaikan_bug_bugfix_report_dynamic_qr_state_desync.md)
 
-| Dokumen                  | Deskripsi                     |
-| ------------------------ | ----------------------------- |
-| [elisitasi/](elisitasi/) | Hasil wawancara 4 stakeholder |
+## Aturan pembaruan
 
----
-
-## Struktur Proyek
-
-```text
-Smart-Locker/
-├── backend-express/ # Backend Express + Firestore (Galuh)
-├── firmware/ # Firmware ESP32 (Galuh)
-│ ├── smart-locker/ # Project PlatformIO
-│ └── *.md # Dokumentasi firmware
-├── mprojectapp/ # App Flutter petugas (Reza)
-├── web/ # Web pelanggan Flutter (Reza)
-├── hardware/ # Wiring, RAB, foto (Alfian)
-└── docs/ # Dokumentasi (file ini)
-```
-
----
-
-## Kontak Tim
-
-| Nama       | Scope                  | Folder                          |
-| ---------- | ---------------------- | ------------------------------- |
-| **Galuh**  | Backend & Firmware     | `backend-express/`, `firmware/` |
-| **Alfian** | Hardware & Elektronika | `hardware/`                     |
-| **Reza**   | Web & App Petugas      | `web/`, `mprojectapp/`          |
-
----
-
-## Link Eksternal
-
-| Resource               | URL                                                                    |
-| ---------------------- | ---------------------------------------------------------------------- |
-| **GitHub Repo**        | https://github.com/UUser404/Smart-locker                               |
-| **Backend Production** | https://smart-locker-backend-a2ck.onrender.com                         |
-| **Firebase Console**   | https://console.firebase.google.com/project/smart-locker-project-45bac |
-| **Render Dashboard**   | https://dashboard.render.com                                           |
-
----
-
-## Cara Update Dokumen
-
-1. Update file yang relevan
-2. Commit dengan pesan jelas: `docs: <apa yang diubah>`
-3. Push ke branch `feature/firmware`
-4. Update index ini kalau menambah file baru
-
----
-
-## Referensi Cepat
-
-**Skenario umum:**
-
-| Kalau kamu mau...        | Buka                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Lihat arsitektur sistem  | [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) atau [Diagram Alur Smart Locker.docx](Diagram%20Alur%20Smart%20Locker.docx) |
-| Cek endpoint API         | [API.md](API.md)                                                                                                         |
-| Demo hari H              | [CHEAT_SHEET_DEMO.md](CHEAT_SHEET_DEMO.md)                                                                               |
-| Wiring hardware          | [../firmware/HARDWARE_WIRING_GUIDE.md](../firmware/HARDWARE_WIRING_GUIDE.md)                                             |
-| Cek progress keseluruhan | [../firmware/DOKUMENTASI_PROGRESS_BACKEND.md](../firmware/DOKUMENTASI_PROGRESS_BACKEND.md)                               |
-| Lihat SKPL               | [SKPL Smart Locker IoT-final.docx](SKPL%20Smart%20Locker%20IoT-final.docx)                                               |
+1. Untuk konflik antar dokumen yang membahas fakta sejenis, gunakan dokumen
+   dengan tanggal perubahan substantif paling baru.
+2. Kebutuhan, keputusan, implementasi, dan hasil uji adalah jenis informasi
+   berbeda; jangan menjadikan salah satunya bukti otomatis bagi yang lain.
+3. Jika sumber tidak cukup untuk menyelesaikan konflik, catat sebagai belum
+   diputuskan dan minta persetujuan tim.
+4. Perubahan kontrak atau perilaku lintas komponen harus memperbarui [API](API.md),
+   dokumentasi komponen yang terdampak, serta indeks ini.
+5. Jangan menaruh kredensial, token, atau data pribadi di dokumentasi.
+   [Konfigurasi firmware](../firmware/smart-locker/src/config.h) masih memuat
+   token perangkat di source; rotasi dan pindahkan ke konfigurasi deployment
+   yang tidak di-commit sebelum penggunaan production.

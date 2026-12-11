@@ -1,5 +1,12 @@
 # Dokumen Keputusan Desain (Design Decisions) — Smart Locker IoT
 
+> **Catatan historis (21 Oktober 2026).** Dokumen ini merekam rasional desain
+> saat itu, bukan seluruh perilaku aktif saat ini. Beberapa klaim di bawah
+> sudah berubah atau tidak cocok dengan implementasi (contohnya seluruh admin
+> endpoint terlindungi, cooldown notifikasi 10 menit, dan kebijakan QR).
+> Gunakan [peta dokumentasi](../README.md) serta [kontrak API](../API.md) untuk
+> perilaku terkini; jangan menganggap klaim desain lama sebagai hasil uji.
+
 Dokumen ini menjelaskan alasan teknis (rationale) di balik pemilihan arsitektur, teknologi, dan strategi pengembangan sistem, yang secara langsung diambil untuk menjawab batasan-batasan sistem (lihat dokumen Batasan Platform).
 
 ## 1. Arsitektur: Express sebagai Single Source of Truth

@@ -1,11 +1,16 @@
 # Penambahan Endpoint — Login & Laporan Admin
 
+> **Catatan status (1 Desember 2026):** dokumen ini adalah proposal historis.
+> Keterangan lama yang menyebut `register-device` tanpa autentikasi sudah
+> digantikan; endpoint aktif memerlukan JWT dengan role `petugas`. Lihat
+> [kontrak API terkini](../API.md).
+
 > **Status**: ✅ **SUDAH DIIMPLEMENTASI & LIVE** di production.
 >
-> - **Tanggal implementasi**: Sesi Batch 3 & Batch 5 (lihat `firmware/DOKUMENTASI_PROGRESS_BACKEND.md`)
+> - **Tanggal implementasi**: Sesi Batch 3 & Batch 5 (lihat `../status/DOKUMENTASI_PROGRESS_BACKEND.md`)
 > - **Deploy**: `https://smart-locker-backend-a2ck.onrender.com`
 > - **Teruji**: End-to-end dari app Flutter petugas & admin
-> - **Kontrak resmi**: Sudah masuk `docs/API.md` bagian 10
+> - **Kontrak API**: sudah masuk `../API.md`, bagian 10
 
 ---
 
@@ -23,7 +28,7 @@ Content-Type: application/json
 ```json
 {
   "username": "petugas1",
-  "password": "petugas123"
+  "password": "<PASSWORD_DARI_PENGELOLA_DEMO>"
 }
 ```
 
@@ -332,8 +337,8 @@ Map<String, String> _headers({bool json = true}) {
 
 | #   | Test Case                                | Status | Tanggal     |
 | :-- | :--------------------------------------- | :----- | :---------- |
-| 1   | Login admin (`admin`/`admin123`)         | ✅     | Batch 3     |
-| 2   | Login petugas (`petugas1`/`petugas123`)  | ✅     | Batch 3     |
+| 1   | Login admin (kredensial dari pengelola)  | ✅     | Batch 3     |
+| 2   | Login petugas (kredensial dari pengelola) | ✅    | Batch 3     |
 | 3   | Login dengan password salah → 401        | ✅     | Batch 3     |
 | 4   | Fetch reports tanpa token → 401          | ✅     | Batch 5     |
 | 5   | Fetch reports dengan token petugas → 403 | ✅     | Batch 5     |
@@ -342,7 +347,9 @@ Map<String, String> _headers({bool json = true}) {
 | 8   | App Flutter consume endpoint             | ✅     | 14 Okt 2026 |
 | 9   | FCM notification end-to-end              | ✅     | 14 Okt 2026 |
 
-_Lihat `docs/DOKUMENTASI_TESTING_FCM.md` untuk detail testing FCM._
+Lihat bagian skenario dan status FCM di
+[dokumentasi progress Flutter](../app/DOKUMENTASI_PROGRESS.md); laporan uji terpisah
+yang pernah dirujuk tidak tersedia di repositori ini.
 
 ---
 
@@ -350,9 +357,9 @@ _Lihat `docs/DOKUMENTASI_TESTING_FCM.md` untuk detail testing FCM._
 
 | Dokumen / File                                     | Deskripsi                    |
 | :------------------------------------------------- | :--------------------------- |
-| `docs/API.md` (bagian 10)                          | Kontrak resmi endpoint admin |
-| `firmware/DOKUMENTASI_PROGRESS_BACKEND.md`         | Progress backend (Batch 1-5) |
-| `docs/DOKUMENTASI_TESTING_FCM.md`                  | Testing FCM end-to-end       |
+| `../API.md` (bagian 10)                            | Kontrak API terkini          |
+| `../status/DOKUMENTASI_PROGRESS_BACKEND.md`        | Progress backend (Batch 1-5) |
+| `../app/DOKUMENTASI_PROGRESS.md`                   | Catatan skenario/status uji  |
 | `backend-express/src/routes/auth.js`               | Handler login                |
 | `backend-express/src/routes/admin.js`              | Handler admin endpoints      |
 | `backend-express/src/services/reportService.js`    | Logic reports + masking      |

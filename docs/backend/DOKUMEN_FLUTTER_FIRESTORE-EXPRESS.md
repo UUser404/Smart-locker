@@ -118,10 +118,12 @@ dependencies:
 
 | Username   | Password     | Role    |
 | ---------- | ------------ | ------- |
-| `admin`    | `admin123`   | admin   |
-| `petugas1` | `petugas123` | petugas |
+| Disediakan pengelola demo | Tidak disimpan di repositori | admin   |
+| Disediakan pengelola demo | Tidak disimpan di repositori | petugas |
 
-⚠️ **Perhatikan**: `petugas1` (dengan angka), bukan `petugas`.
+Kredensial demo dikelola di luar repositori. Nilai yang pernah tercatat di
+riwayat repositori perlu dirotasi oleh
+pengelola sistem; jangan menaruh nilai aktif di dokumentasi.
 
 ### Endpoint yang Dipakai Flutter
 
@@ -131,7 +133,7 @@ dependencies:
 | `/admin/lockers`             | GET    | ✅ JWT         | List semua locker                              |
 | `/admin/lockers/:id/resolve` | POST   | ✅ JWT         | Resolve locker                                 |
 | `/admin/reports/rentals`     | GET    | ✅ JWT (admin) | Laporan + statistik                            |
-| `/admin/register-device`     | POST   | ❌             | Daftarkan FCM token (+ trigger catch-up notif) |
+| `/admin/register-device`     | POST   | ✅ JWT petugas | Daftarkan FCM token (+ trigger catch-up notif) |
 | `/admin/unregister-device`   | POST   | ✅ JWT         | Hapus FCM token saat logout                    |
 
 ---
@@ -319,7 +321,7 @@ const String kApiBaseUrl = 'https://smart-locker-backend-a2ck.onrender.com/api';
 | `onForegroundMessage` | Stream pesan FCM saat app aktif |
 | `onMessageOpenedApp` | Stream pesan FCM saat user tap notif dari background |
 
-**Payload FCM yang diterima** (dari `docs/API.md` 10.7):
+**Payload FCM yang diterima** (dari [API](../API.md), bagian 10.7):
 
 ```json
 {
@@ -329,7 +331,7 @@ const String kApiBaseUrl = 'https://smart-locker-backend-a2ck.onrender.com/api';
 }
 ```
 
-`data.mode` bernilai `initial` (notif awal), `reminder` (pengingat tiap 1 menit), atau `catchup` (catch-up saat login). Detail ada di `docs/API.md` 10.7.
+`data.mode` bernilai `initial` (notif awal), `reminder` (pengingat tiap 1 menit), atau `catchup` (catch-up saat login). Detail ada di [API](../API.md), bagian 10.7.
 
 **`unregister()` — dipanggil di `DashboardScreen._logout()` SEBELUM `authService.logout()`.** Urutan penting: unregister butuh JWT yang masih valid di `ApiService._token`. Kalau JWT expired, unregister gagal 401, tapi `deleteToken()` + hapus `petugas_id` tetap jalan → token yatim dibersihkan backend saat FCM melaporkan token invalid.
 
@@ -566,7 +568,8 @@ authService.logout() → hapus session lokal
 7. **Notif FCM** selalu trigger refresh, jangan diandalkan sebagai sumber data.
 8. **`no_hp` di reports sudah ter-mask** dari Express — jangan coba un-mask di client.
 9. **Jangan hardcode token** — selalu ambil dari `session.token`.
-10. **Setiap perubahan endpoint**, update `docs/API.md` dulu (kontrak resmi).
+10. **Setiap perubahan endpoint**, perbarui kontrak di `../API.md` dan seluruh
+    pemanggil terkait dalam perubahan yang sama.
 11. **Unregister FCM WAJIB saat logout** — panggil `fcmService.unregister()` SEBELUM `authService.logout()`. Kalau terbalik, JWT sudah tidak valid → unregister 401.
 12. **Reminder pakai channel berbeda** — `smart_locker_alert` (bunyi) untuk notif awal, `smart_locker_reminder` (silent) untuk reminder. Jangan campur — kalau reminder pakai channel alert, HP bunyi tiap menit.
 13. **Snackbar accordion** — tutup snackbar lama untuk locker yang sama lewat `_closeLockerSnackBar(lockerId)` sebelum show baru. **Jangan** panggil `controller.close()` langsung: snackbar hanya tampil 5 detik, dan `close()` pada snackbar yang sudah hilang melempar `Bad state: No element` di mode debug.
@@ -578,15 +581,15 @@ authService.logout() → hapus session lokal
 
 | #   | Test                                                          | Expected                                                  |
 | --- | ------------------------------------------------------------- | --------------------------------------------------------- |
-| 1   | Login petugas (`petugas1`/`petugas123`)                       | Dashboard petugas muncul                                  |
+| 1   | Login petugas (kredensial dari pengelola demo)                | Dashboard petugas muncul                                  |
 | 2   | Edit Firestore `lockers/locker_01.status` → `needs_attention` | UI update ~10 detik                                       |
 | 3   | Klik "Resolve"                                                | Status balik `empty` di Firestore                         |
-| 4   | Login admin (`admin`/`admin123`)                              | Statistik + list rental muncul, no_hp ter-mask            |
+| 4   | Login admin (kredensial dari pengelola demo)                  | Statistik + list rental muncul, no_hp ter-mask            |
 | 5   | Cek `petugas_devices` di Firestore                            | Ada document setelah login petugas                        |
 | 6   | Trigger needs_attention di Firestore                          | FCM push masuk ≤ 30 detik                                 |
 | 7   | Logout → login ulang                                          | Session persist, tidak perlu login ulang saat app restart |
 | 8   | Kill app → buka lagi                                          | Auto-login jika session belum expired (7 hari)            |
-| 9   | Reminder, catch-up, unregister, channel (Fase 7)              | Lihat tabel test di `DOKUMENTASI_PROGRESS.md` section 9   |
+| 9   | Reminder, catch-up, unregister, channel (Fase 7)              | Lihat [tabel uji](../app/DOKUMENTASI_PROGRESS.md), section 9 |
 
 ---
 
@@ -627,10 +630,10 @@ flutter build appbundle --release
 
 | Dokumen                | Lokasi                                     |
 | ---------------------- | ------------------------------------------ |
-| Kontrak API            | `docs/API.md`                              |
-| Progress backend Galuh | `firmware/DOKUMENTASI_PROGRESS_BACKEND.md` |
-| SKPL                   | `docs/SKPL Smart Locker IoT-final.docx`    |
-| DEVELOPMENT_GUIDE      | `docs/DEVELOPMENT_GUIDE.md`                |
+| Kontrak API            | [`../API.md`](../API.md)                   |
+| Progress backend Galuh | [`../status/DOKUMENTASI_PROGRESS_BACKEND.md`](../status/DOKUMENTASI_PROGRESS_BACKEND.md) |
+| SKPL                   | [`../SKPL Smart Locker IoT-final.docx`](../SKPL%20Smart%20Locker%20IoT-final.docx) |
+| DEVELOPMENT_GUIDE      | [`../architecture/DEVELOPMENT_GUIDE.md`](../architecture/DEVELOPMENT_GUIDE.md) |
 
 | Resource           | URL                                                                      |
 | ------------------ | ------------------------------------------------------------------------ |
@@ -650,7 +653,7 @@ Render free tier auto-sleep setelah 15 menit idle → cold start 30-50 detik.
 
 ### B. Production Hardening
 
-- Ganti password default `admin123` / `petugas123`
+- Ganti kredensial demo; jangan menyimpan password aktif di repositori
 - Verifikasi `JWT_SECRET` di Render (random 48 chars)
 - Audit Firestore Rules publish
 
@@ -697,8 +700,8 @@ Untuk admin yang butuh tampilan lebih besar dari HP.
 
 **Dokumentasi ini bagian dari seri**:
 
-1. `DOKUMENTASI_PROGRESS_BACKEND.md` — Sisi Express + Firestore (Galuh)
+1. [`DOKUMENTASI_PROGRESS_BACKEND.md`](../status/DOKUMENTASI_PROGRESS_BACKEND.md) — Sisi Express + Firestore
 2. `DOKUMENTASI_FLUTTER.md` (dokumen ini) — Sisi App Petugas & Admin
-3. `docs/API.md` — Kontrak resmi endpoint
+3. [API](../API.md) — kontrak endpoint
 
 **Arsitektur final**: Express = single source of truth, Firestore = passive DB, Flutter = thin client, ESP32 = polling executor. 🎯

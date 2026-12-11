@@ -91,7 +91,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     if (state == AppLifecycleState.resumed) {
       final now = DateTime.now();
       if (_lastFetch == null || now.difference(_lastFetch!).inSeconds > 30) {
-        _loadReports(silent: true);
+        _refreshAdminData(silent: true);
       }
       _loadDeviceStatuses();
     }
@@ -270,7 +270,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
 
   Widget _selectedWebPage() {
     return switch (_webIndex) {
-      0 => _buildSummary(),
+      0 => _buildSummary(web: true),
       1 => _buildLockerPage(),
       2 => _buildHistory(),
       3 => _buildAudit(),
@@ -285,22 +285,32 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
 
   Widget _selectedMobilePage() {
     return switch (_mobileIndex) {
-      0 => _buildSummary(),
+      0 => _buildSummary(web: false),
       1 => _buildHistory(),
       2 => _buildAudit(),
       _ => _buildAccountPage(),
     };
   }
 
-  Widget _buildSummary() => AdminAnalyticsScreen(
+  Widget _buildSummary({required bool web}) => AdminAnalyticsScreen(
     stats: _stats,
     rentals: _rentals,
     lockers: _lockers,
     deviceStatuses: _deviceStatuses,
+    auditLogs: _auditLogs,
     loading: _loading,
     deviceError: _deviceError,
+    auditError: _auditError,
+    auditLoading: _auditLoading,
     error: _error,
-    onRefresh: _refreshDashboard,
+    onRefresh: _refreshAdminData,
+    onViewAllAudit: () => setState(() {
+      if (web) {
+        _webIndex = 3;
+      } else {
+        _mobileIndex = 2;
+      }
+    }),
   );
 
   Widget _buildLockerPage() => AdminAnalyticsScreen(
@@ -315,8 +325,11 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     showLockerListOnly: true,
   );
 
-  Widget _buildHistory() =>
-      AdminHistoryScreen(rentals: _rentals, onRefresh: _loadReports);
+  Widget _buildHistory() => AdminHistoryScreen(
+    rentals: _rentals,
+    auditLogs: _auditLogs,
+    onRefresh: _refreshAdminData,
+  );
 
   Widget _buildAudit() => AdminAuditScreen(
     logs: _auditLogs,
@@ -372,7 +385,19 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
                       onSelected: (index) => setState(() => _webIndex = index),
                     ),
                   ),
-                  Expanded(child: _selectedWebPage()),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _AdminWebTopbar(
+                          name: widget.session.nama,
+                          devices: _deviceStatuses,
+                          deviceError: _deviceError,
+                          loading: _loading,
+                        ),
+                        Expanded(child: _selectedWebPage()),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -410,6 +435,93 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
           ),
         );
       },
+    );
+  }
+}
+
+class _AdminWebTopbar extends StatelessWidget {
+  const _AdminWebTopbar({
+    required this.name,
+    required this.devices,
+    required this.deviceError,
+    required this.loading,
+  });
+
+  final String name;
+  final List<ControllerStatus> devices;
+  final String? deviceError;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final online = devices.where((device) => device.online).length;
+    final connectionLabel = deviceError != null
+        ? 'Status ESP32 gagal dimuat'
+        : loading && devices.isEmpty
+        ? 'Memuat status ESP32…'
+        : devices.isEmpty
+        ? 'Belum ada ESP32 terdaftar'
+        : '$online/${devices.length} ESP32 online';
+
+    return Container(
+      height: AppSize.topbar,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s6),
+      decoration: const BoxDecoration(
+        color: AppColors.neutralSurface,
+        border: Border(bottom: BorderSide(color: AppColors.neutralBorder)),
+      ),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Admin Console',
+              style: TextStyle(
+                color: AppColors.neutralTextMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Icon(
+            deviceError == null && devices.isNotEmpty
+                ? Icons.sensors_outlined
+                : Icons.sensors_off_outlined,
+            size: 18,
+            color: deviceError != null || devices.isEmpty
+                ? AppColors.neutralTextMuted
+                : online == devices.length
+                ? AppColors.successMain
+                : AppColors.warningMain,
+          ),
+          const SizedBox(width: AppSpace.s2),
+          Text(
+            connectionLabel,
+            style: AppType.caption.copyWith(color: AppColors.neutralTextBody),
+          ),
+          const SizedBox(width: AppSpace.s4),
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: AppColors.brandPrimaryContainer,
+            child: Text(
+              name.isEmpty ? '?' : name[0].toUpperCase(),
+              style: AppType.bodyStrong.copyWith(color: AppColors.brandPrimary),
+            ),
+          ),
+          const SizedBox(width: AppSpace.s2),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: AppType.bodyStrong),
+              Text(
+                'Administrator',
+                style: AppType.micro.copyWith(
+                  color: AppColors.neutralTextMuted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

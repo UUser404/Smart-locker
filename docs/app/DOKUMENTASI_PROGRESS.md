@@ -1,6 +1,11 @@
 # Dokumentasi Progress — Smart Locker: App Petugas & Admin (Flutter)
 
 > Dokumen ini merangkum apa yang sudah dikerjakan untuk sisi **app Flutter petugas & admin** dan **web pelanggan** dari project Smart Locker IoT, dari awal sampai sesi kerja terakhir (21 Oktober 2026).
+>
+> **Pembaruan 1 Desember 2026:** `POST /api/admin/register-device` kini
+> memerlukan JWT dengan role `petugas`; keterangan autentikasi di snapshot
+> 21 Oktober yang menyebut endpoint publik sudah digantikan. Acuan saat ini:
+> [kontrak API](../API.md). Perubahan belum diverifikasi di deployment production.
 
 ---
 
@@ -14,15 +19,18 @@ Ada 2 sisi:
 - **Sisi Petugas Keamanan & Kebersihan** — app Flutter Android untuk dashboard, resolve, dan push notification.
 
 **Alur inti**:
-User scan QR di layar locker → isi nama & no HP → dapat kode unik 1x lihat → locker terbuka → sensor magnet auto-lock saat pintu ditutup → sesi model "parkir" (durasi dihitung, bukan ditentukan di awal). Kalau pintu tidak tertutup dalam 2 menit, backend menandai locker `needs_attention` dan mengirim push notification ke app petugas.
+Kamera bawaan HP membuka tautan QR di layar locker → pelanggan isi nama & no HP → mendapat kode unik 1x lihat → locker terbuka → sensor magnet auto-lock saat pintu ditutup → sesi model "parkir" (durasi dihitung, bukan ditentukan di awal). Kalau pintu tidak tertutup dalam 2 menit, backend menandai locker `needs_attention` dan mengirim push notification ke app petugas.
 
 **Dokumen sumber lengkap**:
 
-- `docs/API.md` — kontrak resmi endpoint (backend ↔ firmware ↔ web ↔ app)
-- `docs/DESAIN_NOTIFIKASI.md` — desain notifikasi (tingkat, jenis peringatan, channel)
-- `docs/DEVELOPMENT_GUIDE.md` — konsep, 5W1H, arsitektur, RAB
-- `docs/DOKUMENTASI_TESTING_FCM.md` — testing FCM end-to-end (14 Okt 2026)
-- `firmware/DOKUMENTASI_PROGRESS_BACKEND.md` — progress backend Express (Galuh)
+- `../API.md` — kontrak integrasi endpoint (backend ↔ firmware ↔ web ↔ app)
+- `../backend/DESAIN_NOTIFIKASI.md` — desain notifikasi (tingkat, jenis peringatan, channel)
+- `../architecture/DEVELOPMENT_GUIDE.md` — konsep, 5W1H, arsitektur; dokumen historis
+- `../status/DOKUMENTASI_PROGRESS_BACKEND.md` — progress backend Express dan firmware
+
+Dokumen uji FCM terpisah yang pernah dirujuk sebelumnya tidak tersedia di
+repositori ini; gunakan status pengujian pada progress dan API, dan jangan
+menganggap catatan rancangan sebagai bukti pengujian.
 
 **Peran user di project ini**: membangun web pelanggan dan app Flutter Android untuk Petugas Keamanan & Kebersihan.
 
@@ -51,14 +59,13 @@ User scan QR di layar locker → isi nama & no HP → dapat kode unik 1x lihat �
 
 ## 3. Endpoint yang Dipakai App
 
-Sesuai `docs/API.md`, app Flutter konsumsi endpoint berikut:
+Sesuai [API](../API.md), app Flutter konsumsi endpoint berikut:
 
-### Endpoint Publik
+### Endpoint Login (tanpa JWT)
 
-| Endpoint                     | Method | Fungsi                                                                                                 |
-| ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `/api/auth/login`            | POST   | Login petugas/admin → JWT                                                                              |
-| `/api/admin/register-device` | POST   | Daftarkan FCM token (tanpa auth). Backend otomatis kirim catch-up notif untuk locker `needs_attention` |
+| Endpoint          | Method | Fungsi                |
+| ----------------- | ------ | --------------------- |
+| `/api/auth/login` | POST   | Login petugas/admin → JWT |
 
 ### Endpoint Admin/Petugas (JWT required)
 
@@ -66,10 +73,11 @@ Sesuai `docs/API.md`, app Flutter konsumsi endpoint berikut:
 | --------------------------------- | ------ | -------------- | ----------------------------------------- |
 | `/api/admin/lockers`              | GET    | admin, petugas | List locker + status untuk dashboard      |
 | `/api/admin/lockers/{id}/resolve` | POST   | admin, petugas | Tandai locker `needs_attention` → `empty` |
+| `/api/admin/register-device`      | POST   | petugas        | Daftarkan FCM token dan kirim catch-up    |
 | `/api/admin/reports/rentals`      | GET    | **admin only** | Laporan rentals + statistik               |
 | `/api/admin/unregister-device`    | POST   | admin, petugas | Hapus FCM token saat logout               |
 
-> **Push notification** dikirim **backend → app** lewat FCM saat locker jadi `needs_attention` (bukan app yang polling untuk ini), lalu diingatkan tiap 1 menit (silent, accordion) sampai locker di-resolve. Detail di `docs/API.md` 10.7.
+> **Push notification** dikirim **backend → app** lewat FCM saat locker jadi `needs_attention` (bukan app yang polling untuk ini), lalu diingatkan tiap 1 menit (silent, accordion) sampai locker di-resolve. Detail di [API](../API.md), bagian 10.7.
 >
 > **Base URL production**: `https://smart-locker-backend-a2ck.onrender.com/api`
 
@@ -157,7 +165,7 @@ mprojectapp/lib/
 - ✅ **Background & Terminated** → notif di system tray, tap → buka app + refresh
 - ⏳ **Reminder berkala 1 menit** — accordion + channel silent; kode selesai tetapi belum muncul pada uji 21 Okt, masih debugging
 - ⏳ **Catch-up saat login** — notifikasi untuk locker `needs_attention` yang terlewat; kode selesai, belum teruji
-- ✅ **Teruji end-to-end** untuk notif awal (lihat `docs/DOKUMENTASI_TESTING_FCM.md`)
+- ✅ **Teruji end-to-end** untuk notif awal (catatan uji di bagian skenario FCM di bawah)
 - ⏳ Reminder, catch-up, dan unregister (Fase 7) belum teruji; reminder masih di-debug (lihat section 6 poin 6)
 
 ### UI/UX
@@ -167,7 +175,7 @@ mprojectapp/lib/
 - ✅ Status locker dibedakan dengan warna dan label; data perangkat/aktivitas yang belum ada ditandai jelas
 - ✅ Aksi buka darurat terautentikasi, mencatat alasan/petugas, dan mengantrekan perintah unlock; konfirmasi fisik tetap bergantung pada firmware
 - ⚠️ Konektivitas ESP32 dan tampilan riwayat audit belum tersedia dari API
-- Detail cakupan UI dan batasan integrasi: `docs/dokumentasi flutter/REDESAIN_UI_FLUTTER.md`
+- Detail cakupan UI dan batasan integrasi: `REDESAIN_UI_FLUTTER.md`
 
 ---
 
@@ -258,7 +266,7 @@ curl https://smart-locker-backend-a2ck.onrender.com/
 # Login
 curl -X POST https://smart-locker-backend-a2ck.onrender.com/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin123"}'
+  -d '{"username":"<USERNAME_DEMO>","password":"<PASSWORD_DARI_PENGELOLA_DEMO>"}'
 ```
 
 ### Flutter App
@@ -272,7 +280,8 @@ flutter run
 
 ### Test FCM
 
-Ikuti step di `docs/DOKUMENTASI_TESTING_FCM.md`:
+Gunakan skenario uji berikut; dokumen langkah pengujian terpisah yang pernah
+dirujuk tidak tersedia di repositori ini:
 
 1. Login petugas di HP
 2. Set `lockers/locker_02`: `status: "occupied"` + `unlockedSince: 3 menit lalu`
@@ -312,11 +321,10 @@ Log backend yang diharapkan: `[fcm] locker_01 (initial): sent=3, failed=0`, `[fc
 | `lib/screens/*.dart`                       | Login, Dashboard (petugas), Admin (analitik+riwayat) |
 | `lib/utils/duration_formatter.dart`        | Format durasi adaptif                                |
 | `lib/widgets/dashboard_widgets.dart`       | Widget reusable                                      |
-| `docs/API.md`                              | Kontrak resmi endpoint                               |
-| `docs/DOKUMENTASI_TESTING_FCM.md`          | Testing FCM end-to-end                               |
-| `docs/DESAIN_NOTIFIKASI.md`                | Desain notifikasi (tingkat, channel, reminder)       |
-| `docs/dokumentasi flutter/REDESAIN_UI_FLUTTER.md` | Cakupan redesain Flutter dan batasan API        |
-| `firmware/DOKUMENTASI_PROGRESS_BACKEND.md` | Progress backend (Galuh)                             |
+| `../API.md`                                         | Kontrak integrasi endpoint                          |
+| `../backend/DESAIN_NOTIFIKASI.md`                   | Desain notifikasi (tingkat, channel, reminder)       |
+| `REDESAIN_UI_FLUTTER.md`                            | Cakupan redesain Flutter dan batasan API             |
+| `../status/DOKUMENTASI_PROGRESS_BACKEND.md`         | Snapshot progress backend dan firmware               |
 
 ---
 
@@ -324,7 +332,7 @@ Log backend yang diharapkan: `[fcm] locker_01 (initial): sent=3, failed=0`, `[fc
 
 | Username   | Password     | Role      |
 | ---------- | ------------ | --------- |
-| `admin`    | `admin123`   | `admin`   |
-| `petugas1` | `petugas123` | `petugas` |
+| Disediakan pengelola sistem | Tidak disimpan di repositori | `admin`   |
+| Disediakan pengelola sistem | Tidak disimpan di repositori | `petugas` |
 
 ⚠️ _Ganti password ini sebelum demo production!_

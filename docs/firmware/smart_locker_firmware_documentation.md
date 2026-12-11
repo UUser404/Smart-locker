@@ -5,6 +5,11 @@ Firmware ESP32 untuk sistem Smart Locker IoT. Berkomunikasi dengan backend Expre
 > **Update terakhir: 22 Oktober 2026** — QR tampil di TFT (dummy dan token backend), bench test limit switch + debounce, revisi `main.cpp` / `door_sensor.cpp` / `tft_render.cpp`.
 > Bagian bertanda 🔧 atau ⏳ **belum diuji di hardware**.
 
+> **Pembaruan 1 Desember 2026:** konfigurasi firmware pada checkout saat ini
+> mengaktifkan satu locker. Hasil uji yang tercatat hanya membuktikan satu QR
+> TFT tampil; status operasi dua locker harus diverifikasi sebelum dinyatakan
+> aktif. Catatan hasil uji 22 Oktober di bawah tetap merupakan snapshot lama.
+
 ## Status Saat Ini
 
 | Komponen         | Status                         | Keterangan                                                                                                                                                |
@@ -85,8 +90,8 @@ Wiring bench (1 layar):
 
 ## Skala & Konfigurasi
 
-- Skala prototype = **2 locker** (lihat `DOKUMENTASI_PROGRESS_BACKEND.md` dan wiring guide).
-- `config.h` terakhir dicek (22 Okt): `BUILD_MODE_DEVELOPMENT` → `ACTIVE_LOCKERS 1`, `ENABLE_TFT false`, `ENABLE_DOOR_SENSOR false`; `BUILD_MODE_PRODUCTION` → `ACTIVE_LOCKERS 2`. **`ACTIVE_LOCKERS` harus sama dengan jumlah layar yang terpasang** (dengan 2 dan satu layar, layar kosong).
+- Skala prototype = **2 locker** (lihat [rekap progress](../status/DOKUMENTASI_PROGRESS_BACKEND.md) dan [panduan wiring](../hardware/HARDWARE_WIRING_GUIDE.md)).
+- Konfigurasi `config.h` pada checkout (1 Des): `BUILD_MODE` memilih `BUILD_MODE_DEVELOPMENT`; development mengaktifkan 1 locker, TFT, dan sensor pintu. Production juga mengaktifkan 1 locker, menonaktifkan TFT, dan mengaktifkan sensor pintu. Ini belum membuktikan konfigurasi production sesuai rakitan; verifikasi sebelum deploy. **`ACTIVE_LOCKERS` harus sama dengan jumlah locker dan layar yang benar-benar terpasang.**
 - Untuk menguji TFT lewat firmware penuh: `ENABLE_TFT true`, `ENABLE_DOOR_SENSOR false`, `ACTIVE_LOCKERS 1`. Untuk menambah limit switch: `ENABLE_DOOR_SENSOR true`.
 
 ## Hardware Target
@@ -213,7 +218,7 @@ pio device monitor -b 115200    # Serial Monitor
 - **Transition detection:** Backend mendeteksi transisi pintu dari perubahan state antar-sync (lihat `openLatch` untuk kasus buka-tutup cepat)
 - **Watchdog:** `WDT_TIMEOUT_SEC 30`. Request HTTPS saat backend cold start bisa memblokir lebih lama dari itu.
 - **Auto-lock** berjalan tiap iterasi loop, tetapi tidak berjalan saat `backend_sync` sedang memblokir.
-- **Sumber token QR:** di firmware penuh, token berasal dari respons `/sync` (`qr_tokens`), dibangkitkan dan dirotasi **di memori backend** (bukan dari Firestore, bukan dummy). Token dummy (`abc123`, `tok0001`, dst.) hanya ada di `bench_test.cpp` (env `bench`). Cara memverifikasi: pindai QR di layar lalu cocokkan dengan baris Serial `[TFT] Locker N render QR: locker_0X.<token>`; kirim token itu ke `GET /api/lockers/locker_01/status?token=<token>`: valid → 200 `{locker_id, status}`; token palsu atau lebih dari sekitar 60 detik → 400 `TOKEN_EXPIRED`.
+- **Sumber QR:** firmware menerima URL web lengkap pada `qr_tokens` dari `/sync`; backend membangkitkan dan merotasi token di memori. Token dummy hanya digunakan pada environment `bench`. Untuk verifikasi, pindai QR dengan kamera bawaan HP dan pastikan tautan memuat path locker serta query `token`; status dapat dicek lewat `GET /api/lockers/{locker_id}/status?token={token}`.
 
 ## Endpoint Firmware: /sync
 
@@ -234,15 +239,52 @@ Firmware mengirim header `X-Device-Token` di setiap request ke endpoint
 `/api/firmware/*`. Token harus cocok dengan field `authToken` di
 Firestore collection `controllers/{controller_id}`.
 
-Token di-seed via `backend-express/seedController.js`. Cara pakai:
+Firmware mengambil token dari environment variable saat build; token tidak
+disimpan di `config.h` atau di-commit. Backend memvalidasi token terhadap field
+`authToken` pada `controllers/{controller_id}` di Firestore. Provision controller
+melalui Firebase Console atau mekanisme internal yang aman. Checkout ini tidak
+memuat `backend-express/seedController.js`.
 
-```bash
-cd backend-express
-node seedController.js
-# Output: [seed] authToken: <DEVICE_TOKEN>
+## Konfigurasi Beberapa Controller
+
+Setiap ESP32 harus memakai `CONTROLLER_ID` dan `DEVICE_TOKEN` yang unik.
+`CONTROLLER_ID` harus sama dengan ID dokumen di Firestore
+`controllers/{controller_id}` serta field `controllerId` pada dokumen locker
+yang dikendalikan perangkat tersebut. Jangan menggunakan satu `controllerId`
+untuk locker yang dikendalikan ESP berbeda karena status online locker akan
+mengikuti heartbeat controller yang sama.
+
+`lockerIndex` adalah indeks lokal pada controller. Firmware mengirim indeks
+dari `0` sampai `ACTIVE_LOCKERS - 1`; jika setiap ESP mengendalikan satu locker
+(`ACTIVE_LOCKERS=1`), indeks locker yang ditugaskan ke masing-masing controller
+harus `0`. Contoh:
+
+| Locker | `controllerId` | `lockerIndex` |
+| --- | --- | ---: |
+| Pintu 1 | `esp32_01` | `0` |
+| Pintu 2 | `esp32_02` | `0` |
+
+Profil PlatformIO `esp32dev` memakai `esp32_01` dan environment variable
+`ESP32_01_DEVICE_TOKEN`. Profil `esp32_02` memakai `esp32_02` dan
+`ESP32_02_DEVICE_TOKEN`. Contoh PowerShell untuk build ESP kedua:
+
+```powershell
+$env:ESP32_02_DEVICE_TOKEN = "<token unik dari controllers/esp32_02.authToken>"
+pio run -e esp32_02
+pio run -e esp32_02 -t upload
 ```
 
-> Jangan menulis token asli di dokumen atau commit. Salin dari output seed atau dari Firestore (`controllers/esp32_01.authToken`) ke `DEVICE_TOKEN` di `config.h`.
+Bangun ESP pertama dengan `pio run -e esp32dev` setelah mengatur
+`ESP32_01_DEVICE_TOKEN`. Kedua locker harus memakai `lockerIndex: 0`, karena
+indeks bersifat lokal per ESP. Atur Firestore `lockers/locker_02` ke
+`controllerId: "esp32_02"` dan `lockerIndex: 0`; jangan mengubah mapping
+`locker_01` dari controller pertamanya.
+
+Untuk menampilkan ESP yang belum dipasang sebagai offline, daftarkan dokumen
+`controllers/{controller_id}` tanpa field `lastSeenAt`. Sebelum ESP tersebut
+mulai mengirim request, buat `authToken` unik di dokumen dan isi environment
+variable lokal untuk profil PlatformIO yang sesuai. Jangan menggunakan atau
+menyalin token controller lain.
 
 ## Progress & TODO
 
