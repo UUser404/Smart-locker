@@ -60,7 +60,6 @@ router.get("/:id/status", async (req, res) => {
       db,
       lockerId,
       new Date(),
-      tx,
     );
     const activeRental =
       locker.status === "occupied" && locker.currentRentalId
@@ -272,7 +271,12 @@ router.post("/:id/access", async (req, res) => {
         throw new Error("INVALID_CODE");
       }
 
-      const operatingHours = await getLockerOperatingStatus(db, lockerId);
+      const operatingHours = await getLockerOperatingStatus(
+        db,
+        lockerId,
+        new Date(),
+        tx,
+      );
       if (operatingHours.mode === "closed" && action !== "end") {
         throw new Error("OUTSIDE_OPERATING_HOURS");
       }

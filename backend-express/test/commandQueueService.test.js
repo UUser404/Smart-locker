@@ -111,3 +111,25 @@ test("outside hours allow the final unlock for an active rental", async () => {
     }]);
     assert.equal(fake.isCommitted(), true);
 });
+
+test("outside hours allow an authorized emergency unlock", async () => {
+    const fake = createDb({
+        lockerIndex: 0,
+        pendingCommand: "emergency_unlock",
+        pendingEnd: false,
+        currentRentalId: "rental_01",
+    });
+
+    const commands = await consumeCommands(fake.db, "esp32_01");
+
+    assert.deepEqual(commands, [{
+        locker_index: 0,
+        action: "unlock",
+        pulse_hold: true,
+    }]);
+    assert.deepEqual(fake.updates, [{
+        ref: { id: "locker_01" },
+        data: { pendingCommand: null },
+    }]);
+    assert.equal(fake.isCommitted(), true);
+});

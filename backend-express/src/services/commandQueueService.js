@@ -20,7 +20,7 @@ async function consumeCommands(db, controllerId) {
     const commandChecks = [];
     snapshot.forEach((doc) => {
         const locker = doc.data();
-        if (locker.pendingCommand === "unlock") {
+        if (["unlock", "emergency_unlock"].includes(locker.pendingCommand)) {
             commandChecks.push({ doc, locker });
         }
     });
@@ -34,8 +34,13 @@ async function consumeCommands(db, controllerId) {
             operatingHours.mode === "closed" &&
             locker.pendingEnd === true &&
             Boolean(locker.currentRentalId);
+        const isEmergencyCommand = locker.pendingCommand === "emergency_unlock";
 
-        if (operatingHours.mode === "open" || allowActiveRentalEnd) {
+        if (
+            operatingHours.mode === "open" ||
+            allowActiveRentalEnd ||
+            isEmergencyCommand
+        ) {
             commands.push({
                 locker_index: locker.lockerIndex,
                 action: "unlock",

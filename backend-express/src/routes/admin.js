@@ -220,7 +220,10 @@ router.post(
                     throw new Error("LOCKER_NOT_OCCUPIED");
                 }
                 if (!locker.currentRentalId) throw new Error("NO_ACTIVE_RENTAL");
-                if (locker.pendingCommand === "unlock" || locker.pendingEnd === true) {
+                if (
+                    ["unlock", "emergency_unlock"].includes(locker.pendingCommand) ||
+                    locker.pendingEnd === true
+                ) {
                     throw new Error("EMERGENCY_ACTION_PENDING");
                 }
 
@@ -240,7 +243,7 @@ router.post(
                 });
 
                 tx.update(lockerRef, {
-                    pendingCommand: "unlock",
+                    pendingCommand: "emergency_unlock",
                     unlockedSince: requestedAt,
                     pendingEnd: endSession,
                 });

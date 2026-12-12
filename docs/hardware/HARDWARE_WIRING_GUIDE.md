@@ -33,8 +33,8 @@ hardware. Ikuti urutan dari bench test sampai full assembly.
 | ESP32 DevKit                 | 2      | 38-pin, ESP32-D0WDQ6                | 1 per locker                                        |
 | Relay module                 | 2      | 4-channel, aktif LOW, 5V            | 1 channel dipakai per controller                    |
 | Solenoid door lock           | 2      | 12V, fail-secure                    | 1 per locker                                        |
-| Sensor magnet / limit switch | 2      | NC atau NO, 2 kabel                 | 1 per locker                                        |
-| Resistor                     | 2      | 10 kΩ, 1/4 W                        | **Wajib** pull-up untuk sensor                      |
+| Sensor pintu                 | 2      | Switch 2-kabel atau modul digital 3-pin | 1 per locker                                    |
+| Resistor                     | 2      | 10 kΩ, 1/4 W                        | Pull-up untuk switch pasif 2-kabel                  |
 | TFT IPS ST7789               | 2      | 1.3", 240×240, SPI                  | 1 per locker. Modul bench test: 7 pin, **tanpa CS** |
 | Adaptor 12V                  | 1      | ≥ 2 A (2 solenoid × 0.6 A + margin) | Suplai utama                                        |
 | Buck converter               | 1-2    | 12V → 5V, sesuai beban               | Satu per controller, atau satu dengan kapasitas gabungan |
@@ -68,7 +68,7 @@ board memakai pin yang sama untuk perangkat locker masing-masing.
 | Fungsi                  | GPIO | Mode       | Keterangan                                                    |
 | ----------------------- | ---- | ---------- | ------------------------------------------------------------- |
 | **Relay IN1**           | 25   | Output     | Aktif LOW; satu solenoid pada tiap controller                 |
-| **Sensor 0**            | 34   | Input-only | Satu sensor pada tiap controller; butuh pull-up eksternal      |
+| **Sensor 0**            | 34   | Input-only | Switch pasif perlu pull-up eksternal; modul 3-pin cek output    |
 | **TFT SCLK**            | 18   | Output SPI | Bus lokal controller                                          |
 | **TFT MOSI/SDA**        | 23   | Output SPI | Bus lokal controller                                          |
 | **TFT BLK**             | 19   | Output     | Bisa juga langsung 3.3V                                        |
@@ -90,7 +90,9 @@ mengendalikan beberapa locker. Untuk topologi dua controller, locker_02 memakai
 GPIO lokal yang sama seperti locker_01 pada board ESP32 kedua.
 
 ⚠️ **GPIO 34, 35 adalah input-only.** Tidak bisa jadi output. Tidak punya
-pull-up internal. **Wajib pakai resistor 10kΩ ke 3.3V.**
+pull-up internal. Switch pasif 2-kabel wajib memakai resistor 10 kΩ ke 3.3V;
+modul sensor 3-pin dapat dipakai bila level OUT aman (maksimal 3.3V) dan
+outputnya tidak mengambang.
 
 ---
 
@@ -99,107 +101,131 @@ pull-up internal. **Wajib pakai resistor 10kΩ ke 3.3V.**
 ### 3a. Power Distribution
 
 ```text
-┌──────────────┐
-│ Adaptor 12V  │
-│    (2A+)     │
-└──────┬───────┘
-       │
-       │ +12V ────┬─────────────────────────────────┐
-       │          │                                 │
-       │       ┌──┴──┐                           ┌──┴──┐
-       │       │Relay│                           │Buck │
-       │       │COMx4│                           │12V→5V│
-       │       └─────┘                           └──┬──┘
-       │                                            │
-       │                                           +5V
-       │                                            │
-       │                                  ┌──────────┴──────┐
-       │                                  ▼                 ▼
-       │                              ESP32 VIN          Relay VCC
-       │
-       └──── GND ── Common Ground (semua GND gabung)
+Adaptor 12V (+) ──┬──► Relay COM (kontak daya; satu kanal per solenoid)
+                  └──► Buck IN+
+
+Adaptor 12V (−) ──┬──► Solenoid (−)
+                  └──► Buck IN− ──┬──► ESP32 GND
+                                  └──► Relay GND*
+
+Buck OUT +5V ─────┬──► ESP32 pin 5V/VIN
+                  └──► Relay VCC
+
+Relay NO ─────────────► Solenoid (+)
+
+* Untuk modul relay non-isolated. Jika ada JD-VCC/jumper isolasi, ikuti
+  diagram pabrikan modul.
 ```
 
 **Catatan penting:**
 
-- Untuk setiap set, **GND ESP32, relay, buck, dan adaptor 12V harus common**.
+- Untuk setiap set, **GND ESP32, GND sisi input relay, buck, dan adaptor 12V
+  harus common**. Ini menjadi referensi sinyal GPIO dan return jalur 12V.
 - Bila adaptor 12V dipakai bersama, pastikan rating arusnya cukup untuk kedua
   solenoid. Jangan gabungkan output 5V dari dua buck converter.
-- Adaptor 12V GND = common ground
-- Buck converter GND = common ground
+- Setiap buck menerima input dari jalur 12V yang sama; output 5V-nya menuju pin
+  **5V/VIN** board ESP32 (ikuti label board) dan VCC modul relay. Jangan
+  memasukkan 12V ke pin 5V/VIN atau 3V3 ESP32.
+- Jalur 12V untuk solenoid melewati **kontak relay COM/NO**, bukan pin GPIO,
+  VCC, atau GND modul relay.
+- Jika satu modul relay menyediakan terminal `JD-VCC`/jumper isolasi, ikuti
+  skema pabrikan modul tersebut; jangan menebak posisi jumper.
 
 ### 3b. Relay → Solenoid (per locker)
 
 ```text
-ESP32            Relay Module                Solenoid 12V
-─────            ────────────                ────────────
-GPIO 25 ────────► IN1 ────►│ Relay 1 │
-                           │         │
-+5V ────────────► VCC      │         │
-GND ────────────► GND      │         │
-                           │         │
-              COM ─────────┴─────────► +12V (dari adaptor)
-              NO  ───────────────────► Solenoid +
+SISI KONTROL (tegangan logika)             SISI KONTAK (jalur solenoid 12V)
 
-GND ─────────────────────────────────► Solenoid −
+ESP32 DevKit             Modul relay         Adaptor 12V       Solenoid
+┌──────────────┐         ┌─────────────┐     +12V ──────── COM
+│ GPIO 25      ├────────►│ IN1         │                     NO ────── (+)
+│ 5V/VIN       ├────────►│ VCC         │                               │
+│ GND          ├────────►│ GND         │     GND ────────────────────── (−)
+└──────────────┘         └─────────────┘
+
+Buck 5V ─────────────────► ESP32 5V/VIN dan relay VCC
+GND adaptor/buck/ESP32/relay ───────────── common ground
 ```
 
-**Untuk locker_02:** gunakan rangkaian relay yang sama pada ESP32 kedua:
-`IN1` dan GPIO 25 lokal, bukan `IN2`/GPIO 26 pada ESP32 pertama.
+Wiring per controller:
+
+1. `GPIO 25` ESP32 → `IN1` relay. Gunakan hanya satu kanal relay untuk locker
+   pada controller tersebut. Pastikan input modul relay kompatibel dengan
+   sinyal logika 3.3V dari ESP32; gunakan driver/level shifter yang sesuai jika
+   datasheet modul mensyaratkannya.
+2. Buck 5V → pin `5V`/`VIN` ESP32 dan `VCC` modul relay. Ikuti label board dan
+   batas tegangan modul yang benar-benar digunakan.
+3. GND ESP32 → GND input modul relay → GND adaptor 12V/buck (common ground).
+4. Adaptor `+12V` → terminal `COM` kanal relay; terminal `NO` → kabel positif
+   solenoid; kabel negatif solenoid → GND/`−12V` adaptor. Terminal `NC` tidak
+   dipakai.
+5. Jangan pernah menghubungkan kabel solenoid ke GPIO, 3V3, atau output buck 5V.
+
+**Untuk locker_02:** ulangi rangkaian dengan ESP32 kedua. Pin lokalnya juga
+`GPIO 25` → `IN1` dan `GPIO 34` untuk sensor; bukan `IN2`/GPIO 26 pada board
+pertama.
 
 **Flyback diode (wajib):**
 
-- Pasang paralel dengan solenoid
-- Cathode (garis) → ke Solenoid +
-- Anode (polos) → ke Solenoid −
+- Pasang satu diode paralel langsung pada terminal solenoid.
+- Cathode (sisi bergaris) → Solenoid `+`; anode (sisi tanpa garis) →
+  Solenoid `−`.
 - Fungsi: redam lonjakan tegangan saat solenoid mati
 
-**Kenapa relay aktif LOW?**
+**Logika relay dan solenoid fail-secure:**
 
-- GPIO LOW = relay ON (solenoid energized)
-- GPIO HIGH = relay OFF (solenoid de-energized)
-- Ini default modul relay murah. Kalau punya kamu aktif HIGH, kabari Galuh
-  untuk update firmware.
+- Firmware memakai modul relay **aktif LOW**: `GPIO 25 LOW` = relay aktif;
+  `GPIO 25 HIGH` = relay mati. Saat boot, firmware mengatur relay mati.
+- Untuk solenoid **fail-secure** pada spesifikasi proyek ini, relay aktif
+  memberi daya ke solenoid untuk membuka kunci; relay mati memutus daya dan
+  mengunci kembali. Firmware membatasi pulsa unlock (default 10 detik) dan
+  dapat mematikan relay lebih cepat setelah pintu ditutup.
+- Verifikasi karakteristik solenoid dan modul relay dari label/datasheet.
+  Jangan lanjutkan pemasangan ke pintu jika solenoid yang tersedia bekerja
+  terbalik atau rating kontak relay tidak mencukupi.
 
 ### 3c. Sensor Magnet / Limit Switch (per locker)
 
+#### Switch pasif 2-kabel (reed switch atau limit switch)
+
 ```text
-3.3V
- │
-10kΩ  ← resistor pull-up (WAJIB)
- │
- ├────── GPIO 34 (sensor locker_01)
- │
-Sensor Magnet
-(atau limit switch)
- │
-GND
+ESP32 3V3 ──[10 kΩ pull-up]──┬── GPIO 34 (input sensor)
+                             │
+                             └── NO o/ o C ── ESP32 GND
+                                  switch
+                         (kontak menutup saat ditekan)
 ```
 
-**Untuk locker_02:** gunakan sensor pada GPIO 34 lokal di ESP32 kedua.
+Untuk limit switch, gunakan kontak `C` dan `NO`: `C` → GND dan `NO` → titik
+GPIO 34/pull-up. Saat pintu tertutup, tuas switch harus tertekan sehingga
+kontak menutup dan menarik GPIO ke LOW. Pastikan perilaku mekanis switch cocok
+dengan pemasangan pintu; switch yang memakai `NC` dapat membalik logika.
 
-**Limit switch:** sambungkan ke terminal **C** dan **NO** (bukan NC), dan pastikan
-pintu benar-benar menekan tuasnya saat tertutup. Kalau tersambung ke NC,
-logika terbuka/tertutup terbalik. _Bench test 22 Okt 2026 (`bench_door.cpp`, TFT terpasang): pembacaan dan
-debounce ✅._
+**Pull-up eksternal 10 kΩ wajib untuk switch pasif:** GPIO 34 adalah input-only
+dan tidak memiliki pull-up internal. Tanpa pull-up, input dapat mengambang.
 
-> **Wiring aktual bench test (dikonfirmasi 23 Okt 2026):** limit switch berupa
-> **modul 3 pin**: VCC → 3V3, GND → GND, OUT → GPIO 34. Modul sudah punya
-> rangkaian sendiri, jadi resistor 10 kΩ tidak dipakai. Jangan beri VCC 5V
-> (OUT bisa melebihi 3,3 V di pin ESP32). Polaritas (tertekan = LOW = TERTUTUP)
-> perlu dicek di layar `benchdoor`; jika terbalik, perlu flag inversi di firmware.
-> Diagram C/NO + 10 kΩ di atas berlaku untuk limit switch/reed biasa tanpa modul.
+#### Modul sensor 3-pin (seperti modul bench test)
 
-**Cara kerja:**
+```text
+ESP32 3V3 ───────── VCC
+ESP32 GND ───────── GND
+ESP32 GPIO 34 ◄──── OUT
+```
 
-- Pintu **tertutup** → magnet dekat → sensor konduktif → GPIO = **LOW**
-- Pintu **terbuka** → magnet jauh → sensor tidak konduktif → GPIO = **HIGH** (karena pull-up)
-- Firmware membaca: `door_open = (digitalRead(34) == HIGH)`
+Gunakan **3.3V saja** untuk VCC/OUT yang terhubung ke ESP32; jangan memberi 5V
+ke OUT karena GPIO ESP32 tidak tahan 5V. Periksa tipe output modul: bila OUT
+open-collector/open-drain dan modul tidak memiliki pull-up, pasang pull-up
+eksternal 10 kΩ ke 3V3. Untuk modul yang sudah memiliki output/pull-up sendiri,
+jangan memasang resistor tambahan kecuali diperlukan oleh datasheet.
 
-**Kalau pakai limit switch**, logikanya sama:
+Untuk kedua jenis sensor, firmware mengharapkan **pintu tertutup = LOW** dan
+**pintu terbuka = HIGH**. Verifikasi level di GPIO 34 dengan multimeter atau
+build tes `benchdoor` sebelum memasang sensor permanen. Jika levelnya terbalik,
+jangan mengandalkan asumsi wiring; sesuaikan tipe kontak/pemasangan atau
+konfirmasikan perubahan logika firmware.
 
-- Ditekan (pintu tertutup) → konduktif → LOW
-- Tidak ditekan (pintu terbuka) → terbuka → HIGH
+**Untuk locker_02:** gunakan GPIO 34 pada ESP32 kedua; jangan menghubungkan
+sensor ke GPIO 34 board pertama.
 
 ### 3d. TFT ST7789
 
@@ -264,9 +290,10 @@ Jangan langsung rakit 2 locker. Bench test 1 set dulu.
 2. **Wiring 1 relay** → 1 solenoid + flyback diode. Uji satu kali aktivasi
    singkat dengan solenoid belum terpasang ke pintu; jauhkan tangan dari baut.
    Jangan menghubungkan solenoid langsung ke GPIO ESP32.
-3. **Wiring 1 sensor** + resistor pull-up. Test: tempel magnet, cek
-   tegangan GPIO 34 dengan multimeter (harus ~0V saat magnet dekat,
-   ~3.3V saat jauh).
+3. **Wiring 1 sensor.** Untuk switch pasif, pasang resistor pull-up 10 kΩ;
+   untuk modul 3-pin, ikuti diagram dan cek kebutuhan pull-up di datasheet.
+   Cek GPIO 34 dengan multimeter (harus ~0V saat pintu tertutup dan ~3.3V
+   saat pintu terbuka).
 4. **Wiring 1 TFT** (tabel 3d-1). Upload tes mentah (`pio run -e rawtft -t upload`):
    layar harus berganti merah → hijau → biru → putih. Lalu upload `-e bench`
    untuk menguji teks dan QR lewat library.
@@ -305,23 +332,30 @@ Kalau 4 test di atas lulus, baru lanjut Fase B.
 1. Multimeter di mode continuity.
 2. Colok probe ke COM dan NO.
 3. Tanpa sinyal: harus **terbuka** (tidak kontinu).
-4. Kasih GND ke IN1: relay klik, COM-NO harus **kontinu**.
+4. Aktifkan relay melalui firmware tes pada GPIO 25: relay klik dan COM-NO
+   harus **kontinu**. Jangan menjumper IN1 ke GND saat IN1 masih tersambung
+   ke GPIO ESP32.
 
 **Setelah colok solenoid:**
 
-1. Kasih GND ke IN1: solenoid bunyi "tuk", terkunci.
-2. Lepas GND: solenoid bunyi lagi, terbuka.
-3. Cek diode tidak panas (kalau panas, orientasi salah).
+1. Uji singkat saat solenoid belum terpasang ke pintu dan jauhkan tangan dari
+   baut/tuas.
+2. Relay aktif (GPIO 25 LOW) → solenoid mendapat daya dan membuka kunci;
+   relay mati (GPIO 25 HIGH) → daya terputus dan kunci fail-secure kembali
+   terkunci.
+3. Cek diode dan kabel tidak panas. Jika solenoid/relay berperilaku berbeda,
+   hentikan tes dan verifikasi tipe komponennya sebelum pemasangan.
 
 ### Test Sensor
 
 1. Multimeter di mode tegangan DC.
 2. Probe hitam ke GND, probe merah ke pin GPIO 34.
-3. **Pintu terbuka** (magnet jauh): harus ~3.3V.
-4. **Pintu tertutup** (magnet dekat): harus ~0V.
+3. **Pintu terbuka** (magnet jauh/switch tidak tertekan): harus ~3.3V.
+4. **Pintu tertutup** (magnet dekat/switch tertekan): harus ~0V.
 
-Kalau selalu 0V atau selalu 3.3V: cek resistor pull-up, cek kabel, cek
-orientasi sensor.
+Untuk switch pasif, jika level selalu 0V atau 3.3V, cek resistor pull-up,
+kabel, serta terminal `C`/`NO`. Untuk modul 3-pin, cek VCC 3.3V, GND, OUT, dan
+datasheet modul; pastikan OUT tidak pernah melebihi 3.3V.
 
 **Tes firmware (`benchdoor`, TFT terpasang):**
 
@@ -354,10 +388,13 @@ orientasi sensor.
 
 ### Elektrikal
 
+- Matikan adaptor 12V sebelum memasang atau mengubah kabel. Pastikan sambungan
+  terminal COM/NO dan solenoid terlindung agar tidak menyentuh rangka logam
+  atau kabel lain.
 - **Selalu cek polaritas** sebelum colok power. Adaptor 12V salah arah
   bisa rusak ESP32 + relay + buck.
-- **Common ground wajib.** Kalau ESP32 GND tidak terhubung ke adaptor
-  GND, relay tidak akan trigger meski GPIO LOW.
+- **Common ground wajib** untuk modul relay non-isolated: kalau ESP32 GND
+  tidak terhubung ke GND relay/adaptor, sinyal GPIO dapat tidak terbaca benar.
 - **Buck converter dulu di-trim** ke 5V sebelum colok ke ESP32. Buck
   default kadang output 12V, itu bisa rusak ESP32.
 - **Diode flyback wajib** untuk solenoid. Tanpa diode, back-EMF bisa
