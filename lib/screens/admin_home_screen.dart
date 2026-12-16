@@ -174,7 +174,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       _loadReports(silent: silent),
       _loadDeviceStatuses(),
       _loadAudit(),
-      _loadOperatingHours(),
+      _loadOperatingHours().then<void>((_) {}),
     ]);
   }
 
@@ -209,7 +209,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
     }
   }
 
-  Future<void> _loadOperatingHours() async {
+  Future<List<OperatingHoursSchedule>?> _loadOperatingHours() async {
     if (mounted) {
       setState(() {
         _operatingHoursLoading = true;
@@ -219,17 +219,18 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
 
     try {
       final schedules = await _api.fetchOperatingHours();
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _operatingHours = schedules;
         _operatingHoursLoading = false;
         _operatingHoursError = null;
       });
+      return schedules;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return null;
       if (e is ApiException && e.statusCode == 401) {
         await _handleExpiredSession();
-        return;
+        return null;
       }
       setState(() {
         _operatingHoursLoading = false;
@@ -237,6 +238,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
             'Jam operasional tidak dapat dimuat. '
             'Periksa koneksi internet, lalu coba lagi.';
       });
+      return null;
     }
   }
 
