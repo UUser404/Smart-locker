@@ -25,13 +25,17 @@ OperatingHoursSchedule buildSchedule() {
   );
 }
 
-Widget buildScreen(OperatingHoursSchedule schedule) {
+Widget buildScreen(
+  OperatingHoursSchedule schedule, {
+  Future<OperatingHoursSchedule> Function(OperatingHoursSchedule schedule)?
+  onSave,
+}) {
   return MaterialApp(
     theme: buildAppTheme(),
     home: AdminOperatingHoursScreen(
       schedules: [schedule],
-      onRefresh: () async {},
-      onSave: (updated) async => updated,
+      onRefresh: () async => [schedule],
+      onSave: onSave ?? (updated) async => updated,
     ),
   );
 }
@@ -68,5 +72,26 @@ void main() {
 
     expect(find.text('Jam operasional locker_01'), findsOneWidget);
     expect(find.text('Simpan'), findsOneWidget);
+  });
+
+  testWidgets('mobile list reflects schedule returned after saving', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      buildScreen(buildSchedule(), onSave: (updated) async => updated),
+    );
+    await tester.tap(find.text('locker_01'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jam khusus'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Jam khusus · Buka sekarang'), findsOneWidget);
+    expect(find.text('24 jam · Buka sekarang'), findsNothing);
   });
 }

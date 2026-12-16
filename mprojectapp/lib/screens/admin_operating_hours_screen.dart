@@ -27,7 +27,7 @@ class AdminOperatingHoursScreen extends StatefulWidget {
   });
 
   final List<OperatingHoursSchedule> schedules;
-  final Future<void> Function() onRefresh;
+  final Future<List<OperatingHoursSchedule>?> Function() onRefresh;
   final Future<OperatingHoursSchedule> Function(OperatingHoursSchedule schedule)
   onSave;
   final bool loading;
@@ -39,17 +39,33 @@ class AdminOperatingHoursScreen extends StatefulWidget {
 }
 
 class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
+  late List<OperatingHoursSchedule> _schedules;
   String? _selectedLockerId;
   OperatingHoursSchedule? _draft;
   bool _saving = false;
+  bool _refreshing = false;
   String? _saveError;
 
+  @override
+  void initState() {
+    super.initState();
+    _schedules = widget.schedules;
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminOperatingHoursScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.schedules, widget.schedules)) {
+      _schedules = widget.schedules;
+    }
+  }
+
   OperatingHoursSchedule? get _selectedSchedule {
-    if (widget.schedules.isEmpty) return null;
-    final selectedId = _selectedLockerId ?? widget.schedules.first.lockerId;
-    return widget.schedules.firstWhere(
+    if (_schedules.isEmpty) return null;
+    final selectedId = _selectedLockerId ?? _schedules.first.lockerId;
+    return _schedules.firstWhere(
       (schedule) => schedule.lockerId == selectedId,
-      orElse: () => widget.schedules.first,
+      orElse: () => _schedules.first,
     );
   }
 
@@ -61,7 +77,44 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
     });
   }
 
-  Future<void> _save() async {
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      final schedules = await widget.onRefresh();
+      if (!mounted) return;
+      if (schedules == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Jadwal tidak dapat diperbarui. Periksa koneksi, lalu coba lagi.',
+            ),
+          ),
+        );
+        return;
+      }
+      setState(() {
+        _schedules = schedules;
+        _saveError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Jadwal tidak dapat diperbarui. Periksa koneksi, lalu coba lagi.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _save({
+    required bool closeEditorOnSave,
+    required StateSetter updateEditor,
+  }) async {
     final draft = _draft;
     if (draft == null || _saving) return;
 
@@ -69,17 +122,23 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
       _saving = true;
       _saveError = null;
     });
+    updateEditor(() {});
 
     try {
-      await widget.onSave(draft);
+      final updated = await widget.onSave(draft);
       if (!mounted) return;
       setState(() {
+        _schedules = _schedules
+            .map((item) => item.lockerId == updated.lockerId ? updated : item)
+            .toList();
         _draft = null;
         _saving = false;
       });
+      updateEditor(() {});
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Jam operasional berhasil disimpan')),
       );
+      if (closeEditorOnSave) Navigator.of(context).pop();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -89,6 +148,7 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
             : 'Jam operasional gagal disimpan. '
                   'Periksa koneksi, lalu coba lagi.';
       });
+      updateEditor(() {});
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -96,6 +156,7 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
         _saveError =
             'Jam operasional gagal disimpan. Periksa koneksi, lalu coba lagi.';
       });
+      updateEditor(() {});
     }
   }
 
@@ -124,17 +185,17 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: widget.onRefresh,
+            onPressed: _refreshing ? null : _refresh,
             icon: const Icon(Icons.refresh),
             tooltip: 'Muat ulang',
           ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: widget.onRefresh,
-        child: widget.loading && widget.schedules.isEmpty
+        onRefresh: _refresh,
+        child: (widget.loading || _refreshing) && _schedules.isEmpty
             ? const Center(child: CircularProgressIndicator())
-            : widget.error != null && widget.schedules.isEmpty
+            : widget.error != null && _schedules.isEmpty
             ? ListView(
                 children: [
                   const SizedBox(height: 100),
@@ -166,7 +227,7 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
           style: AppType.bodySm.copyWith(color: AppColors.neutralTextBody),
         ),
         const SizedBox(height: AppSpace.s3),
-        ...widget.schedules.map(_buildScheduleCard),
+        ..._schedules.map(_buildScheduleCard),
       ],
     );
   }
@@ -187,9 +248,8 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
         ),
         title: Text(schedule.lockerId, style: AppType.bodyStrong),
         subtitle: Text(
-          schedule.mode == OperatingHoursMode.twentyFourSeven
-              ? '24 jam'
-              : 'Jam khusus',
+          '${schedule.mode == OperatingHoursMode.twentyFourSeven ? '24 jam' : 'Jam khusus'}'
+          ' · ${schedule.isOpen ? 'Buka sekarang' : 'Tutup sekarang'}',
           style: AppType.caption,
         ),
         trailing: DesignStatusBadge(
@@ -224,6 +284,12 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
                       'Jam operasional ${schedule.lockerId}',
                       style: AppType.title,
                     ),
+                    const SizedBox(height: AppSpace.s2),
+                    const Text(
+                      'Jadwal membatasi penyewaan baru di luar jam layanan. '
+                      'Penyewa yang masih memiliki barang tetap dapat mengakhiri '
+                      'sewa. Perangkat membaca jadwal terbaru saat sinkronisasi.',
+                    ),
                     const SizedBox(height: AppSpace.s3),
                     Expanded(
                       child: SingleChildScrollView(
@@ -232,7 +298,12 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
                     ),
                     const SizedBox(height: AppSpace.s3),
                     FilledButton(
-                      onPressed: _saving ? null : _save,
+                      onPressed: _saving
+                          ? null
+                          : () => _save(
+                              closeEditorOnSave: true,
+                              updateEditor: setSheetState,
+                            ),
                       child: Text(_saving ? 'Menyimpan...' : 'Simpan'),
                     ),
                   ],
@@ -258,7 +329,7 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
               child: ListView(
                 shrinkWrap: true,
                 padding: const EdgeInsets.all(AppSpace.s2),
-                children: widget.schedules.map(_buildScheduleCard).toList(),
+                children: _schedules.map(_buildScheduleCard).toList(),
               ),
             ),
           ),
@@ -280,6 +351,13 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
                             'Jam operasional ${selected.lockerId}',
                             style: AppType.title,
                           ),
+                          const SizedBox(height: AppSpace.s2),
+                          const Text(
+                            'Jadwal membatasi penyewaan baru di luar jam layanan. '
+                            'Penyewa yang masih memiliki barang tetap dapat '
+                            'mengakhiri sewa. Perangkat membaca jadwal terbaru '
+                            'saat sinkronisasi.',
+                          ),
                           const SizedBox(height: AppSpace.s3),
                           Expanded(
                             child: SingleChildScrollView(
@@ -290,7 +368,12 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
                           Align(
                             alignment: AlignmentDirectional.centerEnd,
                             child: FilledButton(
-                              onPressed: _saving ? null : _save,
+                              onPressed: _saving
+                                  ? null
+                                  : () => _save(
+                                      closeEditorOnSave: false,
+                                      updateEditor: setState,
+                                    ),
                               child: Text(_saving ? 'Menyimpan...' : 'Simpan'),
                             ),
                           ),
