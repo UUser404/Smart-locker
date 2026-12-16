@@ -115,7 +115,7 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
                           children: [
                             _filterChip('Semua', _AuditFilter.all),
                             _filterChip('Buka darurat', _AuditFilter.emergency),
-                            _filterChip('Resolve', _AuditFilter.resolve),
+                            _filterChip('Ditangani', _AuditFilter.resolve),
                           ],
                         ),
                       ),

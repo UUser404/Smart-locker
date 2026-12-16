@@ -136,7 +136,9 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
       setState(() {
         _auditLoading = false;
-        _auditError = 'Gagal memuat riwayat: $e';
+        _auditError =
+            'Riwayat tidak dapat dimuat. '
+            'Muat ulang untuk mencoba lagi.';
       });
     }
   }
@@ -177,7 +179,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         devices = await _api.fetchControllerStatuses();
       } catch (e) {
         if (e is ApiException && e.statusCode == 401) rethrow;
-        deviceError = 'Gagal memuat status ESP32: $e';
+        deviceError =
+            'Status perangkat tidak dapat dimuat. '
+            'Muat ulang untuk mencoba lagi.';
       }
       if (!mounted) return;
       setState(() {
@@ -200,7 +204,11 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
       setState(() {
         _loading = false;
-        if (!silent) _error = 'Gagal memuat data: $e';
+        if (!silent) {
+          _error =
+              'Data locker tidak dapat dimuat. '
+              'Periksa koneksi internet, lalu coba lagi.';
+        }
       });
     }
   }
@@ -368,9 +376,13 @@ class _DashboardScreenState extends State<DashboardScreen>
         await _handleExpiredSession();
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Gagal menyelesaikan locker: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Penanganan locker gagal disimpan. Periksa koneksi, lalu coba lagi.',
+          ),
+        ),
+      );
     }
   }
 
@@ -389,7 +401,9 @@ class _DashboardScreenState extends State<DashboardScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Perintah buka darurat ${locker.lockerId} dikirim ke locker',
+            'Perintah buka darurat ${locker.lockerId} dikirim. '
+            'Jika perangkat tidak terhubung, perintah menunggu hingga '
+            'koneksi pulih.',
           ),
         ),
       );
@@ -608,6 +622,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ControllerStatusCard(
                 devices: _deviceStatuses,
                 loading: _loading,
+                lockers: _lockers,
                 error: _deviceError,
               ),
               const SizedBox(height: AppSpace.s4),

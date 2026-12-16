@@ -239,13 +239,13 @@ class ApiService {
     }
     if (res.statusCode == 409) {
       throw ApiException(
-        'Locker tidak dalam status needs_attention',
+        'Locker tidak memerlukan penanganan lagi.',
         statusCode: 409,
       );
     }
     if (res.statusCode != 200) {
       throw ApiException(
-        'Gagal resolve locker (${res.statusCode})',
+        'Penanganan locker gagal disimpan (${res.statusCode})',
         statusCode: res.statusCode,
       );
     }

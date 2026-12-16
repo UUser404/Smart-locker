@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/operating_hours_schedule.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/design_system_widgets.dart';
@@ -79,11 +80,21 @@ class _AdminOperatingHoursScreenState extends State<AdminOperatingHoursScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Jam operasional berhasil disimpan')),
       );
-    } catch (error) {
+    } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _saveError = error.toString();
+        _saveError = error.statusCode == 400
+            ? error.message
+            : 'Jam operasional gagal disimpan. '
+                  'Periksa koneksi, lalu coba lagi.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError =
+            'Jam operasional gagal disimpan. Periksa koneksi, lalu coba lagi.';
       });
     }
   }

@@ -257,8 +257,12 @@ class LockerSummaryCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       deviceStatus == null
-                          ? 'ESP32 belum terdaftar'
-                          : 'ESP32 ${deviceStatus!.online ? 'online' : 'offline'}',
+                          ? locker.controllerId == null
+                                ? 'Perangkat belum ditautkan'
+                                : 'Status perangkat belum tersedia'
+                          : deviceStatus!.online
+                          ? 'Perangkat terhubung'
+                          : 'Perangkat tidak terhubung',
                       style: AppType.caption.copyWith(
                         color: deviceStatus == null
                             ? AppColors.neutralTextMuted
@@ -284,13 +288,22 @@ class ControllerStatusCard extends StatelessWidget {
   const ControllerStatusCard({
     required this.devices,
     required this.loading,
+    required this.lockers,
     this.error,
     super.key,
   });
 
   final List<ControllerStatus> devices;
   final bool loading;
+  final List<Locker> lockers;
   final String? error;
+
+  String _deviceLabel(ControllerStatus device) {
+    for (final locker in lockers) {
+      if (locker.controllerId == device.controllerId) return locker.lockerId;
+    }
+    return 'ID perangkat: ${device.controllerId}';
+  }
 
   String _lastSeenLabel(DateTime? lastSeenAt) {
     if (lastSeenAt == null) return 'Belum pernah tersambung';
@@ -309,7 +322,7 @@ class ControllerStatusCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Koneksi ESP32', style: AppType.bodyStrong),
+            Text('Koneksi perangkat', style: AppType.bodyStrong),
             const SizedBox(height: AppSpace.s2),
             if (error != null)
               Text(
@@ -320,7 +333,7 @@ class ControllerStatusCard extends StatelessWidget {
               const LinearProgressIndicator()
             else if (devices.isEmpty)
               Text(
-                'Belum ada ESP32 terdaftar.',
+                'Belum ada perangkat yang terdaftar.',
                 style: AppType.caption.copyWith(
                   color: AppColors.neutralTextMuted,
                 ),
@@ -343,12 +356,13 @@ class ControllerStatusCard extends StatelessWidget {
                       const SizedBox(width: AppSpace.s2),
                       Expanded(
                         child: Text(
-                          '${device.controllerId} · ${_lastSeenLabel(device.lastSeenAt)}',
+                          '${_deviceLabel(device)} · terakhir aktif '
+                          '${_lastSeenLabel(device.lastSeenAt).toLowerCase()}',
                           style: AppType.caption,
                         ),
                       ),
                       DesignStatusBadge(
-                        label: device.online ? 'Online' : 'Offline',
+                        label: device.online ? 'Terhubung' : 'Tidak terhubung',
                         style: device.online
                             ? AppStatus.success
                             : AppStatus.danger,

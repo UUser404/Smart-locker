@@ -129,7 +129,11 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       }
       setState(() {
         _loading = false;
-        if (!silent) _error = 'Gagal memuat data: $e';
+        if (!silent) {
+          _error =
+              'Data admin tidak dapat dimuat. '
+              'Periksa koneksi internet, lalu coba lagi.';
+        }
       });
     }
   }
@@ -152,7 +156,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
         return;
       }
       setState(() {
-        _deviceError = 'Gagal memuat status ESP32: $e';
+        _deviceError =
+            'Status perangkat tidak dapat dimuat. '
+            'Muat ulang untuk mencoba lagi.';
       });
     } finally {
       _loadingDeviceStatuses = false;
@@ -196,7 +202,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       }
       setState(() {
         _auditLoading = false;
-        _auditError = 'Gagal memuat log audit: $e';
+        _auditError =
+            'Log audit tidak dapat dimuat. '
+            'Muat ulang untuk mencoba lagi.';
       });
     }
   }
@@ -225,7 +233,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
       }
       setState(() {
         _operatingHoursLoading = false;
-        _operatingHoursError = 'Gagal memuat jam operasional: $e';
+        _operatingHoursError =
+            'Jam operasional tidak dapat dimuat. '
+            'Periksa koneksi internet, lalu coba lagi.';
       });
     }
   }
@@ -465,12 +475,12 @@ class _AdminWebTopbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final online = devices.where((device) => device.online).length;
     final connectionLabel = deviceError != null
-        ? 'Status ESP32 gagal dimuat'
+        ? 'Status perangkat gagal dimuat'
         : loading && devices.isEmpty
-        ? 'Memuat status ESP32…'
+        ? 'Memuat status perangkat…'
         : devices.isEmpty
-        ? 'Belum ada ESP32 terdaftar'
-        : '$online/${devices.length} ESP32 online';
+        ? 'Belum ada perangkat terdaftar'
+        : '$online/${devices.length} perangkat terhubung';
 
     return Container(
       height: AppSize.topbar,
@@ -483,7 +493,7 @@ class _AdminWebTopbar extends StatelessWidget {
         children: [
           const Expanded(
             child: Text(
-              'Admin Console',
+              'Panel Admin',
               style: TextStyle(
                 color: AppColors.neutralTextMuted,
                 fontWeight: FontWeight.w600,
@@ -580,7 +590,7 @@ class _AdminSidebar extends StatelessWidget {
                 ),
                 SizedBox(height: AppSpace.s1),
                 Text(
-                  'Admin Console',
+                  'Panel Admin',
                   style: AppType.overline.copyWith(
                     color: AppColors.neutralOnInverseMuted,
                   ),
