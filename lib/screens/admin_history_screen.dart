@@ -149,7 +149,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
     final action = events.isEmpty ? null : events.first.action;
     return switch (action) {
       'emergency_open' => 'Buka darurat',
-      'locker_resolved' => 'Resolve petugas',
+      'locker_resolved' => 'Ditangani petugas',
       _ => rental.endedAt == null ? 'Berjalan' : 'Selesai',
     };
   }
@@ -157,7 +157,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
   StatusStyle _statusStyle(RentalRecord rental) =>
       switch (_statusLabel(rental)) {
         'Buka darurat' => AppStatus.danger,
-        'Resolve petugas' => AppStatus.success,
+        'Ditangani petugas' => AppStatus.success,
         'Berjalan' => AppStatus.info,
         _ => AppStatus.success,
       };

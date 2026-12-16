@@ -69,7 +69,7 @@ abstract final class AppStatus {
     LockerState.kosong => 'Kosong',
     LockerState.disewa => 'Disewa',
     LockerState.perhatian => 'Perhatian',
-    LockerState.offline => 'Offline',
+    LockerState.offline => 'Tidak terhubung',
   };
 }
 

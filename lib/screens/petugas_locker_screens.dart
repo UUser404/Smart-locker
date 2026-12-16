@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/controller_status.dart';
 import '../models/locker.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/design_system_widgets.dart';
@@ -29,10 +30,10 @@ class LockerDetailScreen extends StatelessWidget {
     final isOccupied = locker.status == LockerStatus.occupied;
     final isAttention = locker.status == LockerStatus.needsAttention;
     final connection = deviceStatus == null
-        ? 'Belum ada data'
+        ? 'Status belum tersedia'
         : deviceStatus!.online
-        ? 'Online'
-        : 'Offline';
+        ? 'Terhubung'
+        : 'Tidak terhubung';
 
     return Scaffold(
       appBar: AppBar(title: Text(locker.lockerId)),
@@ -82,13 +83,13 @@ class LockerDetailScreen extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpace.s4),
               child: Column(
                 children: [
-                  _InfoRow(label: 'Status perangkat', value: connection),
+                  _InfoRow(label: 'Koneksi perangkat', value: connection),
                   const Divider(height: AppSpace.s6),
                   _InfoRow(
-                    label: 'Koneksi ESP32',
+                    label: 'Terakhir aktif',
                     value: deviceStatus?.lastSeenAt == null
                         ? 'Belum pernah tersambung'
-                        : 'Sync ${_formatLastSeen(deviceStatus!.lastSeenAt!)}',
+                        : _formatLastSeen(deviceStatus!.lastSeenAt!),
                   ),
                 ],
               ),
@@ -317,7 +318,8 @@ class _ResolveConfirmationSheet extends StatelessWidget {
             ),
             const SizedBox(height: AppSpace.s2),
             Text(
-              'Status locker akan diubah menjadi kosong.',
+              'Locker akan ditandai kosong. Pastikan pemeriksaan fisik '
+              'sudah selesai.',
               style: AppType.bodySm.copyWith(color: AppColors.neutralTextMuted),
               textAlign: TextAlign.center,
             ),
@@ -395,7 +397,8 @@ class _EmergencyActionCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.s1),
           Text(
-            'Aksi tercatat dan hanya digunakan jika pelanggan tidak bisa membuka locker.',
+            'Aksi ini tercatat atas nama Anda. Jika perangkat tidak terhubung, '
+            'perintah menunggu hingga koneksi pulih.',
             style: AppType.caption.copyWith(color: AppColors.neutralTextBody),
           ),
           const SizedBox(height: AppSpace.s3),
@@ -509,7 +512,11 @@ class _EmergencyActionSheetState extends State<_EmergencyActionSheet> {
       if (mounted) {
         setState(() {
           _holdProgress = 0;
-          _errorMessage = error.toString();
+          _errorMessage =
+              error is ApiException &&
+                  (error.statusCode == 404 || error.statusCode == 409)
+              ? error.message
+              : 'Perintah tidak dapat dikirim. Periksa koneksi, lalu coba lagi.';
         });
       }
     } finally {

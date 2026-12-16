@@ -63,8 +63,8 @@ void main() {
     expect(find.text('Detail locker'), findsOneWidget);
     expect(find.text('Penyewa aktif'), findsOneWidget);
     expect(find.text('Budi Santoso'), findsOneWidget);
-    expect(find.text('esp32-01'), findsOneWidget);
-    expect(find.text('ONLINE'), findsWidgets);
+    expect(find.textContaining('ID perangkat · esp32-01'), findsOneWidget);
+    expect(find.text('TERHUBUNG'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -108,11 +108,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('STATUS BELUM TERSEDIA'), findsOneWidget);
-    expect(find.text('OFFLINE'), findsNothing);
+    expect(find.text('TIDAK TERHUBUNG'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('locker card marks unlinked ESP32 status as unknown', (
+  testWidgets('locker card explains that its device is not linked', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -133,8 +133,41 @@ void main() {
       ),
     );
 
-    expect(find.text('ESP32 belum terdaftar'), findsOneWidget);
-    expect(find.text('Online'), findsNothing);
+    expect(find.text('Perangkat belum ditautkan'), findsOneWidget);
+    expect(find.text('Terhubung'), findsNothing);
+  });
+
+  testWidgets('device status uses the locker name instead of a technical ID', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ControllerStatusCard(
+            devices: [
+              ControllerStatus(
+                controllerId: 'esp32-01',
+                online: false,
+                lastSeenAt: DateTime.now(),
+                onlineWindowSeconds: 15,
+              ),
+            ],
+            loading: false,
+            lockers: [
+              Locker(
+                lockerId: 'Locker 01',
+                status: LockerStatus.empty,
+                controllerId: 'esp32-01',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Locker 01 · terakhir aktif'), findsOneWidget);
+    expect(find.text('TIDAK TERHUBUNG'), findsOneWidget);
+    expect(find.textContaining('esp32-01'), findsNothing);
   });
 
   testWidgets('admin summary counts emergency audit entries', (tester) async {

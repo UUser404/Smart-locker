@@ -55,8 +55,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
       _navigateByRole(session);
-    } catch (e) {
-      setState(() => _error = 'Gagal login: $e');
+    } on ApiException catch (error) {
+      setState(
+        () => _error = error.statusCode == 401
+            ? 'Nama pengguna atau kata sandi tidak sesuai.'
+            : 'Tidak dapat masuk. Periksa koneksi internet, lalu coba lagi.',
+      );
+    } catch (_) {
+      setState(
+        () => _error =
+            'Tidak dapat masuk. Periksa koneksi internet, lalu coba lagi.',
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -79,7 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
         const Icon(Icons.lock_outline, size: 48),
         const SizedBox(height: 8),
         Text(
-          'Masuk sebagai Admin atau Petugas',
+          'Masuk sebagai admin atau petugas',
           textAlign: TextAlign.center,
           style: AppType.body.copyWith(color: AppColors.neutralTextBody),
         ),
@@ -104,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
         TextField(
           controller: _usernameController,
           decoration: const InputDecoration(
-            labelText: 'Username',
+            labelText: 'Nama pengguna',
             border: OutlineInputBorder(),
             prefixIcon: Icon(Icons.person_outline),
           ),
@@ -139,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Login'),
+              : const Text('Masuk'),
         ),
       ],
     );
@@ -148,7 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Smart Locker - Login')),
+      appBar: AppBar(title: const Text('Smart Locker - Masuk')),
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 600) {
@@ -167,7 +176,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const Text(
-                              'Login',
+                              'Masuk',
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,

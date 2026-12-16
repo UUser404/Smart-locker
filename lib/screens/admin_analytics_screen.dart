@@ -95,9 +95,9 @@ class AdminAnalyticsScreen extends StatelessWidget {
               child: Center(
                 child: Text(
                   deviceStatuses.isEmpty
-                      ? 'ESP32 belum terdaftar'
+                      ? 'Belum ada perangkat terdaftar'
                       : '${deviceStatuses.where((device) => device.online).length}'
-                            '/${deviceStatuses.length} ESP32 online',
+                            '/${deviceStatuses.length} perangkat terhubung',
                   style: AppType.caption.copyWith(
                     color: AppColors.neutralTextMuted,
                   ),
@@ -170,6 +170,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
       ControllerStatusCard(
         devices: deviceStatuses,
         loading: loading,
+        lockers: lockers,
         error: deviceError,
       ),
       const SizedBox(height: AppSpace.s4),
@@ -234,6 +235,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
       ControllerStatusCard(
         devices: deviceStatuses,
         loading: loading,
+        lockers: lockers,
         error: deviceError,
       ),
       const SizedBox(height: AppSpace.s4),
@@ -385,6 +387,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
       ControllerStatusCard(
         devices: deviceStatuses,
         loading: loading,
+        lockers: lockers,
         error: deviceError,
       ),
       const SizedBox(height: AppSpace.s3),
@@ -510,8 +513,8 @@ class _LockerDetailsPanel extends StatelessWidget {
         : deviceStatus == null
         ? 'Status belum tersedia'
         : deviceStatus!.online
-        ? 'Online'
-        : 'Offline';
+        ? 'Terhubung'
+        : 'Tidak terhubung';
     final deviceStyle = deviceStatus == null
         ? AppStatus.warning
         : deviceStatus!.online
@@ -607,19 +610,25 @@ class _LockerDetailsPanel extends StatelessWidget {
               ],
               const SizedBox(height: AppSpace.s4),
               _DetailSection(
-                title: 'Perangkat ESP32',
+                title: 'Koneksi perangkat',
                 child: _DetailCard(
                   icon: deviceStatus?.online == true
                       ? Icons.sensors_outlined
                       : Icons.sensors_off_outlined,
                   color: deviceStyle.main,
-                  title: locker.controllerId ?? 'ESP32 belum ditautkan',
+                  title: locker.controllerId == null
+                      ? 'Perangkat belum ditautkan'
+                      : deviceStatus == null
+                      ? 'Status perangkat belum tersedia'
+                      : deviceStatus!.online
+                      ? 'Perangkat terhubung'
+                      : 'Perangkat tidak terhubung',
                   subtitle: locker.controllerId == null
                       ? 'Perangkat belum ditautkan ke locker ini.'
                       : deviceStatus == null
-                      ? 'Data heartbeat perangkat belum tersedia.'
-                      : 'Sinkron terakhir · ${_formatLastSeen(deviceStatus!.lastSeenAt)}'
-                            '\nInterval status · ${deviceStatus!.onlineWindowSeconds} detik',
+                      ? 'Data koneksi belum tersedia. Muat ulang untuk mencoba lagi.'
+                      : 'Terakhir aktif · ${_formatLastSeen(deviceStatus!.lastSeenAt)}'
+                            '\nID perangkat · ${locker.controllerId}',
                   trailing: locker.controllerId == null
                       ? null
                       : DesignStatusBadge(
@@ -644,8 +653,9 @@ class _LockerDetailsPanel extends StatelessWidget {
                       const SizedBox(width: AppSpace.s2),
                       Expanded(
                         child: Text(
-                          'Status perangkat mengikuti heartbeat terakhir dari backend; '
-                          'detail ini tidak mengonfirmasi posisi fisik solenoid.',
+                          'Status koneksi menunjukkan kapan perangkat terakhir '
+                          'mengirim pembaruan. Status ini tidak memastikan posisi '
+                          'fisik pintu.',
                           style: AppType.caption.copyWith(
                             color: AppColors.neutralTextMuted,
                           ),
@@ -801,7 +811,7 @@ class _AttentionBanner extends StatelessWidget {
                       style: AppType.bodyStrong,
                     ),
                     Text(
-                      '$count locker perlu perhatian · koneksi ESP32 ditampilkan per locker',
+                      '$count locker perlu perhatian · status koneksi ditampilkan per locker',
                       style: AppType.caption.copyWith(
                         color: AppColors.neutralTextMuted,
                       ),
@@ -948,9 +958,10 @@ class _AdminWebLockerCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       deviceStatus == null
-                          ? 'ESP32 belum terdaftar'
-                          : '${deviceStatus!.controllerId} · '
-                                '${deviceStatus!.online ? 'Online' : 'Offline'}'
+                          ? locker.controllerId == null
+                                ? 'Perangkat belum ditautkan'
+                                : 'Status perangkat belum tersedia'
+                          : '${deviceStatus!.online ? 'Perangkat terhubung' : 'Perangkat tidak terhubung'}'
                                 ' · ${_lastSeenLabel(deviceStatus!.lastSeenAt)}',
                       style: AppType.micro.copyWith(
                         color: deviceStatus == null
