@@ -4,7 +4,7 @@
 #include <WiFiClientSecure.h>
 
 PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
-                        const bool solenoidOn[NUM_LOCKERS]) {
+                        const bool solenoidOn[NUM_LOCKERS], const String ack[NUM_LOCKERS]) {
   PollResult result;
   result.success = false;
   result.httpCode = -1;
@@ -24,6 +24,7 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
   JsonArray arr = doc["lockers"].to<JsonArray>();
   for (int i = 0; i < ACTIVE_LOCKERS; i++) {
     JsonObject o = arr.add<JsonObject>();
+    o["ack"] = ack[i];
     o["index"] = i;
     o["door_open"] = doorOpen[i];
     o["solenoid_on"] = solenoidOn[i];
@@ -32,13 +33,14 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
   serializeJson(doc, payload);
 
   // HTTPS
-  WiFiClientSecure client;
+  static WiFiClientSecure client;
   client.setInsecure();
-  client.setHandshakeTimeout(30);
+  client.setHandshakeTimeout(5);
 
-  HTTPClient http;
+  static HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
-  http.setReuse(false);
+  http.setConnectTimeout(4000);
+  http.setReuse(true);
 
   if (!http.begin(client, url)) {
     Serial.println("[Sync] Gagal init HTTP.");
@@ -57,6 +59,7 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
     } else {
       Serial.printf("[Sync] Error: %s\n", http.errorToString(httpCode).c_str());
     }
+    client.stop();
     http.end();
     return result;
   }
@@ -76,7 +79,9 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
   for (JsonObject cmd : cmds) {
     int idx = cmd["locker_index"] | -1;
     if (idx >= 0 && idx < NUM_LOCKERS) {
-      result.hasCommand[idx] = true;
+      result.hasCommand[idx] = cmd["action"] == "unlock";
+      result.validMs[idx] = cmd["valid_ms"] | 15000UL;
+      result.commandId[idx] = cmd["command_id"] | "";
     }
   }
 

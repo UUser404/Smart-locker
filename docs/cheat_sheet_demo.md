@@ -1,6 +1,6 @@
 # Cheat Sheet Demo — Smart Locker IoT
 
-> Satu halaman yang harus dibuka saat demo. Kalau ada masalah, langsung cek ke sini.
+> Baca [audit dan checklist gladi bersih](AUDIT_DEMO.md) sebelum menjalankan skenario. Gunakan loker uji kosong dan data fiktif.
 
 ---
 
@@ -11,7 +11,7 @@
 | **Backend production** | `https://smart-locker-backend-a2ck.onrender.com` |
 | **Health check** | `https://smart-locker-backend-a2ck.onrender.com/` |
 | **GitHub repo** | `https://github.com/UUser404/Smart-locker` |
-| **Branch aktif** | `feature/firmware` |
+| **Branch aktif** | `main` |
 | **Firebase Console** | `https://console.firebase.google.com/project/smart-locker-project-45bac` |
 | **Render Dashboard** | `https://dashboard.render.com` |
 
@@ -54,7 +54,7 @@ Render free tier tidur setelah 15 menit idle. Bangunkan:
 4. Harus muncul:
    ```text
    [Sync] OK
-   [QR] Locker 0 token: xxxxxx
+   [QR] Locker 0: URL baru
    ```
 5. Kalau `[Sync] HTTP 401` → device token salah.
 6. Kalau tidak ada log → cabut-colok USB ESP32.
@@ -77,8 +77,8 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
 ## 3. Alur Demo (15 menit)
 
 ### SKENARIO 1: Lihat Status Locker (1 menit)
-* **Tujuan:** Tunjukkan semua locker statusnya empty.
-* **Langkah:**
+* **Tujuan:** Periksa kesiapan loker yang akan digunakan.
+* **Langkah**
   1. Thunder Client → `POST /api/auth/login`
      ```json
      {
@@ -87,23 +87,23 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
      }
      ```
   2. Copy token dari response.
-  3. `GET /api/admin/lockers` → Auth: Bearer `<token>`
-  4. Response: 4 locker, semua `empty` ✅
+  3. GET /api/admin/lockers dengan Bearer token dari login.
+  4. Pastikan loker demo berstatus empty dan controller yang sesuai online.
 * **Yang dijelaskan:** *"Backend jadi single source of truth, semua locker konsisten, real-time."*
 
 ---
 
 ### SKENARIO 2: Sewa Locker via Web (3 menit)
 * **Tujuan:** Tunjukkan alur user sewa locker end-to-end.
-* **Prasyarat:** Web Reza sudah deploy. Kalau belum, pakai Thunder Client manual.
+* **Prasyarat:** Scan QR dengan kamera HP dan pastikan web pelanggan membuka loker yang sesuai.
 * **Langkah:**
   1. Buka web di HP/laptop.
   2. Scan QR locker (tampil di TFT locker 0).
   3. Isi nama & no HP.
   4. Klik "Sewa".
-  5. Dapat kode unik — **TULIS di papan/notepad**.
+  5. Simpan kode unik delapan karakter secara privat.
   6. Locker terbuka (relay klik, pintu bisa dibuka manual).
-  7. Tutup pintu → sensor deteksi → sesi mulai.
+  7. Tunggu sync pintu terbuka, lalu tutup. Pastikan terkunci dan QR bisa dipindai. Durasi sewa sudah dimulai saat rent berhasil.
 * **Yang dijelaskan:** *"Tanpa akun, tanpa install. Hanya scan QR dinamis, isi nama & no HP."*
 * **Kalau web belum siap:** demo via Thunder Client:
   ```text
@@ -118,26 +118,26 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
 * **Langkah:**
   1. Scan QR lagi di locker yang sama.
   2. Input kode unik tadi.
-  3. Pilih "Ambil Barang & Akhiri Sewa".
-  4. Locker terbuka.
+  3. Pilih **Buka dan akhiri sewa** sekali dan tunggu permintaan diterima.
+  4. Buka pintu dan pastikan sensor mendeteksi kondisi terbuka.
   5. Ambil barang, tutup pintu.
-  6. Tunggu 5 detik — sesi selesai, locker balik empty.
+  6. Pastikan sesi completed dan loker empty sebelum melanjutkan.
 * **Cek di Thunder Client:**
   ```text
   GET /api/rentals/<rental_id>/status
   ```
-  Harus balas status: `"completed"` + `total_duration_seconds`.
+  Periksa rental_status bernilai completed dan total_duration_seconds.
 * **Yang dijelaskan:** *"Durasi dihitung otomatis. Sesi selesai saat pintu ditutup, bukan saat user klik tombol."*
 
 ---
 
 ### SKENARIO 4: QR Dinamis (1 menit)
-* **Tujuan:** Tunjukkan QR di TFT berubah tiap 5 detik.
+* **Tujuan:** Tunjukkan rotasi QR saat loker empty. Backend mencoba rotasi tiap 5 detik dan TFT mengikuti sync.
 * **Langkah:**
   1. Arahkan kamera HP ke TFT locker.
-  2. Foto QR, tunggu 5 detik, foto lagi.
+  2. Amati dua pembaruan QR tanpa memperlihatkan URL token kepada audiens.
   3. Bandingkan — token beda.
-* **Yang dijelaskan:** *"QR dinamis cegah sewa jarak jauh. Siapa pun yang screenshot QR cuma valid 60 detik. Setelah itu harus scan ulang dari layar fisik."*
+* **Yang dijelaskan:** Token berlaku 60 detik saat empty. Saat disewa, rotasi berhenti dan masa berlaku diabaikan selama token masih tersimpan.
 
 ---
 
@@ -146,7 +146,7 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
 * **Langkah:**
   1. Sewa locker (scan + rent).
   2. Buka pintu, JANGAN tutup.
-  3. Tunggu 2 menit (bisa dipercepat dengan ubah `TIMEOUT_MS` sementara).
+  3. Tunggu lebih dari dua menit dan beri waktu hingga siklus pemeriksaan berikutnya (30 detik).
   4. Backend auto-flag `needs_attention`.
   5. Cek Thunder Client:
      ```text
@@ -244,13 +244,13 @@ Buka VS Code → Thunder Client. Pastikan request berikut sudah ada:
 ## 5. FAQ (Sering Ditanya Dosen)
 
 * **Q: Kenapa ESP32 polling, bukan push?**  
-  **A:** Backend di internet publik, ESP32 di jaringan lokal (di balik NAT). Backend tidak bisa connect ke ESP32. Jadi ESP32 yang inisiatif polling tiap 2 detik.
+  **A:** Backend di internet publik, ESP32 di jaringan lokal (di balik NAT). Backend tidak bisa connect ke ESP32. Jadi ESP32 yang inisiatif polling dengan interval target 1 detik.
 
 * **Q: Bagaimana kalau koneksi putus?**  
   **A:** Firmware retry otomatis dengan exponential backoff. State di backend tetap aman. Saat koneksi pulih, sync lanjut normal.
 
 * **Q: Kenapa QR dinamis?**  
-  **A:** QR statis bisa di-screenshot dan disalahgunakan untuk sewa jarak jauh. QR dinamis dengan token rotate 5 detik + valid 60 detik cegah itu.
+  **A:** Rotasi membatasi waktu pemakaian ulang tautan saat loker kosong. Saat disewa, QR dibekukan dan akses memerlukan kode.
 
 * **Q: Kenapa pakai Firestore, bukan MySQL?**  
   **A:** Free tier cukup, realtime, tidak perlu setup server DB. Untuk prototipe kampus, cocok. Kalau production, pertimbangkan PostgreSQL.

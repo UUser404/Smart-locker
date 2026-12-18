@@ -15,7 +15,7 @@ Firmware ESP32 untuk sistem Smart Locker IoT. Berkomunikasi dengan backend Expre
 | Komponen         | Status                         | Keterangan                                                                                                                                                |
 | ---------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wifi_client`    | ✅ Tested                      | Connect + reconnect                                                                                                                                       |
-| `backend_poller` | ✅ Tested                      | `POST /sync` tiap 2 detik, parse JSON                                                                                                                     |
+| `backend_poller` | ✅ Tested                      | `POST /sync` tiap 1 detik, parse JSON                                                                                                                     |
 | `event_reporter` | ⚪ Tidak dipakai di alur utama | State pintu dikirim lewat `/sync`. `report_door_event()` (`POST /report`) dipertahankan untuk kompatibilitas                                              |
 | `lock_control`   | 🔧 Compile OK                  | Belum diuji dengan relay/solenoid fisik                                                                                                                   |
 | `door_sensor`    | ✅ Bench test OK               | Debounce stabil. Bench test limit switch + debounce (`bench_door.cpp`) berhasil dengan TFT terpasang (22 Okt). Belum diuji lewat firmware penuh + backend |
@@ -61,14 +61,17 @@ Wiring bench (1 layar):
 
 **`main.cpp`**
 
-- **Auto-lock:** setelah `lock_open()`, locker dikunci lagi saat pintu **tertutup setelah pernah terbuka** (transisi debounced), atau saat `UNLOCK_HOLD_MS` (default 10 detik) habis. Batas waktu melindungi solenoid dari dialiri arus terus-menerus.
+- **Auto-lock:** setelah `lock_open()`, locker dikunci lagi saat pintu **tertutup setelah pernah terbuka** (transisi debounced), atau saat `HOLD_MS` (default 10 detik) habis. Batas waktu melindungi solenoid dari dialiri arus terus-menerus.
   _Asumsi yang perlu dikonfirmasi dengan solenoid fisik:_ baut kunci bisa masuk kembali saat pintu didorong menutup (jenis baut miring/latch).
-- **`openLatch`:** backend mendeteksi pintu dari nilai `door_open` tiap `/sync`. Kalau pintu dibuka-tutup di antara dua sync, transisi tidak terlihat. Latch memastikan "pernah terbuka" tetap terlapor sekali di sync berikutnya.
-- **`forceSync`:** sync dijalankan segera saat limit switch berubah, tanpa menunggu interval 2 detik.
+- Task relay memeriksa sensor setiap sekitar 10 ms dengan debounce 50 ms. Penghitung transisi menyimpan perubahan selama HTTP berlangsung. Jika satu siklus penuh terjadi di antara dua sync, firmware mengirim kondisi perantara dahulu lalu segera mengirim kondisi terakhir. Beberapa siklus cepat dapat tergabung.
+- Perubahan sensor membangunkan task jaringan. Interval normal satu detik dihitung dari awal permintaan. Task TFT menerima salinan respons terbaru dan tidak menahan kontrol relay.
 - `lock_init()` dipanggil paling awal di `setup()` (relay OFF sebelum urusan WiFi).
-- QR di TFT digambar ulang **hanya saat token berubah** (hindari flicker), maksimal 1 layar per siklus sync.
+- Dalam operasi normal, firmware menggambar QR saat URL berubah atau layanan kembali buka. Maksimal satu QR digambar per siklus sinkronisasi.
+- Saat pintu berubah dari terbuka ke tertutup setelah debounce 50 ms, firmware menjadwalkan pemulihan layar sekali, termasuk jika relay sudah mati karena timeout. Menahan switch tetap tertutup tidak memicu pemulihan berulang.
+- Pemulihan menunggu respons sukses dari POST /firmware/{controllerId}/sync. Saat layanan buka, firmware menunggu URL di `qr_tokens` untuk indeks lokal dan menggambar ulang meski URL sama. Saat `operating_hours` menyatakan layanan tutup, layar menampilkan jadwal buka. Kegagalan membuat QR membatalkan cache agar firmware mencoba lagi.
+- Dengan `ACTIVE_LOCKERS = 1`, firmware menginisialisasi ulang ST7789 sebelum menggambar. Untuk beberapa layar, firmware hanya menggambar ulang karena pin RES dipakai bersama. Pemulihan fisik masih perlu diuji.
 - Konflik merge git yang sempat tersisa di file ini sudah dibersihkan.
-- Log Serial baru: `[Door] Locker N: TERBUKA/TERTUTUP` saat transisi lolos debounce, dan `[Sync] OK (door0 terkirim=...)` agar bisa dicocokkan dengan log backend.
+- Log Serial baru: `[Door] Locker N: TERBUKA/TERTUTUP` saat transisi lolos debounce, dan `[Sync] OK ([Sync] OK=...)` agar bisa dicocokkan dengan log backend.
 
 **`door_sensor.cpp`**
 
@@ -186,7 +189,7 @@ pio device monitor -b 115200    # Serial Monitor
 
 **Tanpa hardware lengkap:**
 
-1. **Koneksi WiFi + sync:** upload, lihat log `[Sync] OK` + `[QR] Locker 0 token: xxxxxx`.
+1. **Koneksi WiFi + sync:** upload, lihat log `[Sync] OK` + `[QR] Locker 0: URL baru`.
 2. **Sensor pintu:** colok kabel jumper dari GPIO 34 ke GND (dengan pull-up terpasang).
 3. **Command unlock:** rent locker via Thunder Client, lihat `[Cmd] Locker 0: UNLOCK`, lalu `[Lock] Kunci` (pintu tertutup atau batas waktu).
 
@@ -201,7 +204,7 @@ pio device monitor -b 115200    # Serial Monitor
 | ESP32 reboot saat backend tidur                                      | Cold start Render (30–60 dtk) melebihi `WDT_TIMEOUT_SEC` (30 dtk) | Naikkan WDT atau pasang cron anti-sleep                                                                                                      |
 | QR tidak tampil padahal Serial menyatakan "digambar"                 | `startWrite()`/`endWrite()` di luar loop `fillRect`               | Hapus pembungkus; biarkan `fillRect` mengatur transaksinya sendiri                                                                           |
 | Layar kosong di firmware penuh, log Serial normal                    | `ACTIVE_LOCKERS` lebih besar dari jumlah layar terpasang          | Samakan `ACTIVE_LOCKERS` dengan jumlah layar (1 untuk bench)                                                                                 |
-| Tidak ada log `[sync]` di Render                                     | Backend hanya mencatat `[sync]` saat `door_open` berubah          | Cek Serial `[Door]` dan `door0 terkirim`; pastikan `ENABLE_DOOR_SENSOR true`                                                                 |
+| Tidak ada log `[sync]` di Render                                     | Backend hanya mencatat `[sync]` saat `door_open` berubah          | Cek Serial `[Door]` dan `[Sync] OK`; pastikan `ENABLE_DOOR_SENSOR true`                                                                 |
 
 ## Dependencies
 
@@ -213,17 +216,29 @@ pio device monitor -b 115200    # Serial Monitor
 ## Catatan
 
 - **Endpoint firmware:** `POST /api/firmware/esp32_01/sync` (gabungan poll + report)
-- **Request body:** `{ "lockers": [{ "index", "door_open", "solenoid_on" }] }`
-- **Response:** `{ "commands": [...], "qr_tokens": {...} }`
-- **Transition detection:** Backend mendeteksi transisi pintu dari perubahan state antar-sync (lihat `openLatch` untuk kasus buka-tutup cepat)
+- **Request body:** `{ "lockers": [{ "index": 0, "door_open": false, "solenoid_on": false, "ack": "" }] }`
+- **Response:** `{ "commands": [...], "qr_tokens": {...}, "operating_hours": {...} }`
+- **Transition detection:** Backend mendeteksi transisi pintu dari perubahan state antar-sync (lihat `penghitung transisi` untuk kasus buka-tutup cepat)
 - **Watchdog:** `WDT_TIMEOUT_SEC 30`. Request HTTPS saat backend cold start bisa memblokir lebih lama dari itu.
-- **Auto-lock** berjalan tiap iterasi loop, tetapi tidak berjalan saat `backend_sync` sedang memblokir.
+- **Auto-lock** berjalan di task relay terpisah. Periksa durasi aktual dari log Relay OFF saat koneksi lambat atau terputus.
 - **Sumber QR:** firmware menerima URL web lengkap pada `qr_tokens` dari `/sync`; backend membangkitkan dan merotasi token di memori. Token dummy hanya digunakan pada environment `bench`. Untuk verifikasi, pindai QR dengan kamera bawaan HP dan pastikan tautan memuat path locker serta query `token`; status dapat dicek lewat `GET /api/lockers/{locker_id}/status?token={token}`.
+
+### Pengujian lokal logika pintu
+
+Dari firmware/smart-locker, jalankan di PowerShell dengan MinGW.
+
+~~~powershell
+$out = Join-Path $env:TEMP 'locker-door-unit.exe'
+g++ -std=c++11 -Wall -Wextra test/host/door_cycle.cpp -o $out
+if ($LASTEXITCODE -eq 0) { & $out }
+~~~
+
+Tes memakai fungsi yang sama dengan firmware untuk memeriksa batas waktu, perputaran penghitung milidetik, percobaan ulang setelah permintaan gagal, serta urutan buka-tutup cepat. Waktu respons listrik dan penjadwalan FreeRTOS tetap perlu diukur pada ESP32.
 
 ## Endpoint Firmware: /sync
 
 Firmware menggunakan **`POST /api/firmware/esp32_01/sync`** yang menggabungkan
-polling perintah dan pelaporan state pintu dalam 1 request per 2 detik.
+polling perintah dan pelaporan state pintu dalam 1 request per 1 detik.
 
 **Keuntungan:**
 

@@ -1,0 +1,43 @@
+# Audit demo Smart Locker | 18 Desember 2026
+
+**Keputusan sementara — tunda demo dengan barang berharga atau pengguna umum.** Latihan terawasi dapat dilakukan dengan loker kosong, akses pemulihan fisik yang sudah diuji, dan petugas di lokasi. Gunakan satu loker per ESP32. Ulangi pemeriksaan untuk setiap controller yang ikut demo.
+
+## Bukti yang tersedia
+
+- GET / pada Render mengembalikan HTTP dengan JSON status ok. Handler ini mengirim jawaban statis. Akses Firestore, autentikasi perangkat, URL web yang dihasilkan WEB_BASE_URL, dan versi yang terpasang belum terbukti.
+- Firmware, web pelanggan di mprojectapp/web/public dan aplikasi petugas memakai alamat API Render yang sama. node --check lulus untuk script.js. Web memakai rute status, rent, access dan status sewa yang tersedia di backend-express.
+- Kedua build PlatformIO lulus dengan token dummy. Tes C++ lokal untuk logika waktu relay dan urutan sensor lulus. 15 tes widget Flutter lulus. 19 tes Node lulus dengan data simulasi, termasuk pengujian handler web dan rute sync. Belum ada pengujian fisik atau transaksi produksi.
+- Branch lokal main. Build development mengaktifkan TFT dan sensor. Build production juga mengaktifkan TFT di firmware/smart-locker/src/config.h. Setiap ESP32 memakai indeks lokal 0. Periksa pasangan controllerId dan lockerIndex di dashboard atau konfigurasi sebelum latihan.
+
+## Perbaikan lokal setelah audit
+
+- Deploy backend dan web bersama berkas HTML serta JavaScript yang sesuai. Kemudian build dan flash setiap ESP32 dengan token controller asli. Jangan upload hasil build uji.
+- Task relay berjalan terpisah dari HTTP dan TFT. Periksa log durasi relay ON hingga OFF dan latensi sync. Target polling 1 detik. Heartbeat ditulis paling sering tiap 5 detik.
+- Perintah memakai ACK dan ID persisten. Backend memulihkan QR sesi aktif setelah restart dan menerbitkan QR baru saat sewa selesai. Backend menyimpan doorOpen di Firestore saat transisi. Uji restart setelah sync terbuka lalu tutup dan periksa bahwa sesi selesai tepat sekali.
+- Web mengirim satu aksi per pilihan. Uji minimal 10 siklus per unit, termasuk klik ganda, koneksi terputus dan penutupan setelah timeout. Catat waktu klik sampai relay ON serta tutup sampai QR bisa dipindai. Target awal masing-masing maksimal 3 detik pada koneksi normal.
+
+## Temuan sebelum perbaikan dan kriteria uji ulang
+
+| Prioritas | Temuan dan bukti | Tindakan dan kriteria lulus |
+|---|---|---|
+| Kritis | Versi awal main.cpp mengecek batas relay 10 detik di loop yang juga menunggu backend_sync dan wifi_check_and_reconnect. Koneksi ulang dapat menunggu 15 detik. Selama loop tertahan, sensor juga bisa melewatkan seluruh siklus buka dan tutup. openLatch hanya menyimpan transisi yang sempat terbaca. | Pisahkan pemutusan relay dari jaringan. Ukur lama relay aktif saat jaringan putus menggunakan indikator tanpa beban. Jangan lanjut ke demo berbeban jika batas tidak terjamin. Uji buka dan tutup cepat saat sync berlangsung. |
+| Tinggi | services/tokenStoreInit.js memulihkan occupied dan frozen tanpa riwayat QR setelah restart. tokenStoreService.js menolak rotasi untuk occupied. Simulasi lokal initLocker dengan occupied dan frozen, lalu rotateAll menghasilkan 0 dan getLatestToken menghasilkan null. QR lama bisa tetap terlihat tetapi ditolak. | Sediakan token pemulihan untuk sesi aktif yang kehilangan token. Uji restart di lingkungan uji, scan ulang, akhiri sewa dan pastikan loker kembali empty. Hindari redeploy selama latihan. |
+| Tinggi | web/public/script.js mengirim continue saat kode dimasukkan lalu end saat pilihan akhir diklik. routes/lockers.js menjadwalkan unlock untuk keduanya. routes/firmware.js menunggu transisi pintu tertutup setelah pendingEnd. Menutup sebelum memilih akhir dapat membuat sesi menunggu siklus berikutnya. | Idealnya pilih aksi sebelum satu permintaan akses. Saat latihan, tunggu respons akhir sebelum menutup. Verifikasi completed dan empty. Jika layanan sudah tutup, continue ditolak dan TFT menampilkan jadwal. Jadwalkan demo sepenuhnya dalam jam buka. |
+| Tinggi | Pemulihan TFT setelah pintu tertutup menunggu sync sukses beserta QR atau status layanan tutup. Log selesai menggambar tidak mengukur hasil di panel. | Pastikan QR bisa dipindai kembali setelah kedua penutupan. Jika layar kosong, ikuti HARDWARE_WIRING_GUIDE.md bagian uji pemulihan. Jangan menitipkan barang sebelum akses ulang teruji. |
+| Sedang | backend_poller.cpp memakai setInsecure dan Serial mencetak URL bertoken. Saat frozen, isTokenValid menerima token di riwayat tanpa batas 60 detik. | Gunakan jaringan terkendali, data fiktif dan layar presentasi tanpa token atau kode. Aktifkan verifikasi sertifikat dan samarkan log sebelum penggunaan publik. |
+
+## Gladi bersih
+
+1. Siapkan petugas, akses pemulihan manual, jaringan cadangan, ponsel dan akun uji. Pastikan tidak ada barang atau sesi milik orang lain. Jangan menjalankan seed atau resolve sebagai persiapan rutin.
+2. Periksa jam buka, loker empty, pintu tertutup, relay mati, controller online dan beberapa sync sukses berurutan. Scan QR dari kamera ponsel dan pastikan halaman menunjukkan loker fisik yang benar. Jika dua unit aktif, pastikan hanya unit yang dipilih bereaksi.
+3. Sewa memakai data uji. Simpan kode delapan karakter secara privat. Backend menandai occupied dan memulai durasi saat transaksi rent berhasil. Buka, tahan sampai log terbuka dan sync sukses, lalu tutup. Periksa kunci, QR dan status occupied.
+4. Gunakan browser yang sama agar rental_id tersedia. Scan ulang setelah lebih dari 60 detik. Masukkan kode, pilih Buka dan akhiri sewa, tunggu permintaan diterima, buka pintu lalu tutup. Periksa completed, empty, kunci fisik, QR yang kembali berputar dan halaman sewa baru.
+5. Ulangi sepuluh siklus per unit termasuk satu penutupan setelah relay mati otomatis. Catat hasil di tabel. Hentikan jika unit salah terbuka, relay terlambat mati, layar kosong, status macet atau perangkat restart. Jangan mengulang perintah buka berturut-turut. Petugas perlu memeriksa kondisi fisik dan sesi sebelum tindakan pemulihan.
+6. Pisahkan simulasi timeout dan lima kode salah dari alur utama. Pemeriksaan timeout berjalan tiap 30 detik setelah ambang dua menit. Penguncian akibat percobaan gagal berlangsung lima menit. Jika latihan gagal, gunakan rekaman yang sudah disiapkan dan jelaskan sebagai simulasi.
+
+| Unit dan siklus | Durasi relay | QR setelah sewa | Scan ulang | QR setelah akhir | completed dan empty | Hasil |
+|---|---|---|---|---|---|---|
+| 01 / 1–10 | | | | | | Belum diuji |
+| 02 / 1–10 | | | | | | Belum diuji |
+
+Keputusan lanjut memerlukan hasil fisik yang konsisten, batas relay terverifikasi dan jalur pemulihan yang bisa digunakan petugas. Simpan bukti tanpa kode akses atau data pribadi.

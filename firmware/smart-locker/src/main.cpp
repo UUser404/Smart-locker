@@ -1,7 +1,6 @@
 #include "backend_poller.h"
 #include "config.h"
 #include "door_sensor.h"
-#include "event_reporter.h"
 #include "lock_control.h"
 #include "tft_render.h"
 #include "wifi_client.h"
@@ -10,31 +9,153 @@
 #include <esp_mac.h>
 #include <esp_task_wdt.h>
 
-unsigned long lastPollMs = 0;
+#include <Preferences.h>
+
+#include "door_cycle.h"
+static TaskHandle_t networkTask;
+static QueueHandle_t unlockQueue;
+static SemaphoreHandle_t displayMutex;
+static TaskHandle_t displayTask;
+static Preferences history;
+static String ack[NUM_LOCKERS];
+static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
+
+static Hardware state[NUM_LOCKERS] = {};
+static PollResult latest;
+static uint32_t closeCount[NUM_LOCKERS];
+
+static void runHardware(void *) {
+  uint32_t started[NUM_LOCKERS] = {};
+  esp_task_wdt_add(nullptr);
+  while (true) {
+    esp_task_wdt_reset();
+    int idx;
+    while (xQueueReceive(unlockQueue, &idx, 0) == pdTRUE) {
+      if (!lock_is_unlocked(idx) && !state[idx].open) {
+        started[idx] = millis();
+        lock_open(idx);
+        Serial.printf("[%lu] Relay %d ON\n", (unsigned long)started[idx], idx);
+      }
+    }
+    for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
+#if ENABLE_DOOR_SENSOR
+      int edge = door_check_transition(i);
+#else
+      int edge = 0;
+#endif
+      if (shouldRelock(lock_is_unlocked(i), edge, millis(), started[i])) {
+        lock_lock(i);
+        Serial.printf("[%lu] Relay %d OFF setelah %lu ms\n", millis(), i, millis()-started[i]);
+      }
+      bool on = lock_is_unlocked(i);
+      portENTER_CRITICAL(&guard);
+      state[i].on = on;
+      if (edge) {
+        state[i].open = edge == 1;
+        ++state[i].transitions;
+        if (edge == -1) ++state[i].closes;
+      }
+      portEXIT_CRITICAL(&guard);
+      if (edge) {
+        xTaskNotifyGive(networkTask);
+        Serial.printf("[%lu] [Door] Locker %d: %s\n", millis(), i,
+                      edge == 1 ? "TERBUKA" : "TERTUTUP");
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
 String lastRenderedToken[NUM_LOCKERS]; // token terbaru dari backend
 String lastDrawnToken[NUM_LOCKERS];    // token yang sudah tergambar di TFT
 String lastRenderedNextOpen[NUM_LOCKERS];
 bool operatingClosedRendered[NUM_LOCKERS] = {false};
-bool waitingForClose[NUM_LOCKERS] = {false};
-bool doorSeenOpen[NUM_LOCKERS] = {false};
-unsigned long unlockedAtMs[NUM_LOCKERS] = {0};
+bool recoverDisplay[NUM_LOCKERS] = {false};
 
-// Backend mendeteksi pintu hanya dari nilai door_open tiap /sync. Kalau pintu
-// dibuka lalu ditutup di antara dua sync, backend tidak melihat transisinya.
-// openLatch memastikan "pernah terbuka" tetap terlapor di sync berikutnya.
-bool openLatch[NUM_LOCKERS] = {false};
-bool forceSync = false; // sync segera saat pintu berubah, tanpa tunggu interval
-
-// Batas maksimal solenoid dialiri arus (relay ON) sejak perintah unlock.
-// Solenoid 12V tidak dirancang menyala terus; setelah waktu ini dikunci lagi.
-#ifndef UNLOCK_HOLD_MS
-#define UNLOCK_HOLD_MS 10000
-#endif
-
-// Round-robin TFT update: index yang dicek lebih dulu pada siklus berikutnya
 int nextTftToRender = 0;
+static void render(const PollResult &sync) {
+  // Update token terbaru
+  // ============================================================
+  for (int i = 0; i < ACTIVE_LOCKERS; i++)
+  {
+    if (sync.qrTokens[i].length() > 0 &&
+        sync.qrTokens[i] != lastRenderedToken[i])
+    {
+      Serial.printf("[QR] Locker %d: URL baru\n", i);
+      lastRenderedToken[i] = sync.qrTokens[i];
+    }
+  }
 
-// ============================================================
+#if ENABLE_TFT
+  for (int i = 0; i < ACTIVE_LOCKERS; i++)
+  {
+    if (recoverDisplay[i])
+    {
+      // Tunggu konten valid sebelum reset. RES bersama mereset semua TFT.
+      if (sync.operatingOpen[i] && !sync.qrTokens[i].length())
+        continue;
+      Serial.printf("[TFT] Locker %d: pemulihan setelah pintu tertutup\n", i);
+      if (ACTIVE_LOCKERS == 1)
+        tft_recover(i);
+      lastDrawnToken[i] = "";
+      operatingClosedRendered[i] = false;
+      recoverDisplay[i] = false;
+    }
+    if (!sync.operatingOpen[i])
+    {
+      if (!operatingClosedRendered[i] ||
+          sync.nextOpenAt[i] != lastRenderedNextOpen[i])
+      {
+        tft_render_operating_closed(i, sync.nextOpenAt[i].c_str());
+        lastRenderedNextOpen[i] = sync.nextOpenAt[i];
+        operatingClosedRendered[i] = true;
+        lastDrawnToken[i] = "";
+      }
+      continue;
+    }
+
+    if (operatingClosedRendered[i])
+    {
+      operatingClosedRendered[i] = false;
+      lastRenderedNextOpen[i] = "";
+      lastDrawnToken[i] = "";
+    }
+  }
+
+  // Gambar ulang saat token berubah atau cache tampilan dibatalkan,
+  // maksimal 1 TFT per siklus sync supaya loop tidak lama terblokir.
+  for (int n = 0; n < ACTIVE_LOCKERS; n++)
+  {
+    int idx = (nextTftToRender + n) % ACTIVE_LOCKERS;
+    if (!sync.operatingOpen[idx] || recoverDisplay[idx])
+      continue;
+    if (lastRenderedToken[idx].length() > 0 &&
+        lastRenderedToken[idx] != lastDrawnToken[idx])
+    {
+      if (tft_render_qr(idx, lastRenderedToken[idx].c_str()))
+        lastDrawnToken[idx] = lastRenderedToken[idx];
+      nextTftToRender = (idx + 1) % ACTIVE_LOCKERS;
+      break;
+    }
+  }
+#endif
+}
+
+static void runDisplay(void *) {
+  uint32_t seen[NUM_LOCKERS] = {};
+  while (true) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    xSemaphoreTake(displayMutex, portMAX_DELAY);
+    PollResult frame = latest;
+    for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
+      if (seen[i] != closeCount[i]) recoverDisplay[i] = true;
+      seen[i] = closeCount[i];
+    }
+    xSemaphoreGive(displayMutex);
+    render(frame);
+  }
+}
+
 // SETUP
 // ============================================================
 void setup()
@@ -83,200 +204,66 @@ void setup()
   esp_task_wdt_add(NULL);
   Serial.printf("[Sys] Watchdog aktif: %d detik\n", WDT_TIMEOUT_SEC);
 
-  for (int i = 0; i < NUM_LOCKERS; i++)
-  {
-    lastRenderedToken[i] = "";
-    lastDrawnToken[i] = "";
-    lastRenderedNextOpen[i] = "";
-    waitingForClose[i] = false;
-  }
 
-  Serial.println("[Sys] Setup selesai. Mulai sync.");
+  networkTask = xTaskGetCurrentTaskHandle();
+  unlockQueue = xQueueCreate(NUM_LOCKERS, sizeof(int));
+  displayMutex = xSemaphoreCreateMutex();
+  if (!unlockQueue || !displayMutex || !history.begin("locker", false)) ESP.restart();
+  for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
+#if ENABLE_DOOR_SENSOR
+    state[i].open = door_is_open(i);
+#endif
+    ack[i] = history.getString(String(i).c_str(), "");
+  }
+  if (xTaskCreate(runHardware, "relay", 4096, nullptr, 4, nullptr) != pdPASS ||
+      xTaskCreate(runDisplay, "tft", 8192, nullptr, 1, &displayTask) != pdPASS)
+    ESP.restart();
 }
 
-// ============================================================
-// LOOP
-// ============================================================
-void loop()
-{
-  // Reset watchdog setiap loop
+void loop() {
+  static unsigned long last = 0;
+  static DoorReport report[NUM_LOCKERS];
+  static uint32_t closed[NUM_LOCKERS] = {};
+  static bool urgent = true;
   esp_task_wdt_reset();
-
-  // ============================================================
-  // Auto-lock: jalan tiap loop, tidak menunggu interval sync / WiFi.
-  // ============================================================
-  for (int i = 0; i < ACTIVE_LOCKERS; i++)
-  {
-#if ENABLE_DOOR_SENSOR
-    int t =
-        door_check_transition(i); // harus dipanggil tiap loop untuk debounce
-#else
-    int t = 0;
-#endif
-    if (t == 1)
-      openLatch[i] = true;
-    if (t != 0)
-    {
-      forceSync = true;
-      Serial.printf("[Door] Locker %d: %s\n", i,
-                    t == 1 ? "TERBUKA" : "TERTUTUP");
-    }
-
-    if (!waitingForClose[i])
-      continue;
-
-    if (t == 1)
-      doorSeenOpen[i] = true;
-
-    bool relock = false;
-    if (t == -1 && doorSeenOpen[i])
-    {
-      Serial.printf("[Lock] Locker %d: pintu tertutup -> kunci\n", i);
-      relock = true;
-    }
-    else if (millis() - unlockedAtMs[i] >= UNLOCK_HOLD_MS)
-    {
-      Serial.printf("[Lock] Locker %d: batas %d ms habis -> kunci\n", i,
-                    UNLOCK_HOLD_MS);
-      relock = true;
-    }
-
-    if (relock)
-    {
-      lock_lock(i);
-      waitingForClose[i] = false;
-    }
-  }
-
-  if (!wifi_check_and_reconnect())
-  {
-    delay(3000);
-    return;
-  }
-
-  // Sync backend tiap POLL_INTERVAL_MS
-  if (!forceSync && millis() - lastPollMs < POLL_INTERVAL_MS)
-    return;
-  forceSync = false;
-  lastPollMs = millis();
-
+  unsigned long elapsed = millis() - last;
+  if (!urgent && elapsed < POLL_INTERVAL_MS)
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POLL_INTERVAL_MS - elapsed));
+  urgent = false;
+  if (!wifi_check_and_reconnect()) return;
+  esp_task_wdt_reset();
+  last = millis();
   digitalWrite(STATUS_LED_PIN, !digitalRead(STATUS_LED_PIN));
-
-  // ============================================================
-  // Baca state pintu + solenoid semua locker
-  // ============================================================
-  bool doorOpen[NUM_LOCKERS] = {false};
-  bool solenoidOn[NUM_LOCKERS] = {false};
-
-  for (int i = 0; i < NUM_LOCKERS; i++)
-  {
-    if (i < ACTIVE_LOCKERS)
-    {
-#if ENABLE_DOOR_SENSOR
-      doorOpen[i] = door_is_open(i) || openLatch[i];
-#else
-      doorOpen[i] = false;
-#endif
-      solenoidOn[i] = lock_is_unlocked(i);
-    }
-    else
-    {
-      doorOpen[i] = false;
-      solenoidOn[i] = false;
+  Hardware sample[NUM_LOCKERS];
+  portENTER_CRITICAL(&guard);
+  memcpy(sample, state, sizeof(state));
+  portEXIT_CRITICAL(&guard);
+  bool open[NUM_LOCKERS] = {}, on[NUM_LOCKERS] = {};
+  for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
+    // Preserve a complete open-close cycle even during a blocking TLS request.
+    open[i] = report[i].next(sample[i]);
+    on[i] = sample[i].on;
+  }
+  PollResult sync = backend_sync(open, on, ack);
+  Serial.printf("[Sync] %s (%lu ms)\n", sync.success ? "OK" : "gagal", millis()-last);
+  if (!sync.success) { delay(250); return; }
+  for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
+    if (report[i].accept(sample[i], open[i])) urgent = true;
+    else if (!open[i]) closed[i] = sample[i].closes;
+    if (!sync.hasCommand[i]) continue;
+    // Reject a delayed response even if the server was fast when it sent it.
+    if (sync.commandId[i].length() && millis() - last >= sync.validMs[i]) continue;
+    const String &id = sync.commandId[i];
+    if (id.length() && id == ack[i]) continue;
+    if (id.length() && !history.putString(String(i).c_str(), id)) continue;
+    if (xQueueSend(unlockQueue, &i, pdMS_TO_TICKS(100)) == pdTRUE) {
+      ack[i] = id;
+      urgent = true;
     }
   }
-
-  // ============================================================
-  // Kirim ke backend via /sync
-  // ============================================================
-  PollResult sync = backend_sync(doorOpen, solenoidOn);
-  if (!sync.success)
-    return;
-
-  for (int i = 0; i < NUM_LOCKERS; i++)
-    openLatch[i] = false;
-
-  Serial.printf("[Sync] OK (door0 terkirim=%d, 1=terbuka)\n", doorOpen[0]);
-
-  // ============================================================
-  // Proses commands
-  // ============================================================
-  for (int i = 0; i < NUM_LOCKERS; i++)
-  {
-    if (sync.hasCommand[i])
-    {
-      if (i < ACTIVE_LOCKERS)
-      {
-        Serial.printf("[Cmd] Locker %d: UNLOCK\n", i);
-        lock_open(i);
-        waitingForClose[i] = true;
-        unlockedAtMs[i] = millis();
-#if ENABLE_DOOR_SENSOR
-        doorSeenOpen[i] = door_is_open(i);
-#else
-        doorSeenOpen[i] = false;
-#endif
-      }
-      else
-      {
-        Serial.printf("[Cmd] Locker %d: unlock (SKIP - belum di-wire)\n", i);
-      }
-    }
-  }
-
-  // ============================================================
-  // Update token terbaru
-  // ============================================================
-  for (int i = 0; i < ACTIVE_LOCKERS; i++)
-  {
-    if (sync.qrTokens[i].length() > 0 &&
-        sync.qrTokens[i] != lastRenderedToken[i])
-    {
-      Serial.printf("[QR] Locker %d token: %s\n", i, sync.qrTokens[i].c_str());
-      lastRenderedToken[i] = sync.qrTokens[i];
-    }
-  }
-
-#if ENABLE_TFT
-  for (int i = 0; i < ACTIVE_LOCKERS; i++)
-  {
-    if (!sync.operatingOpen[i])
-    {
-      if (!operatingClosedRendered[i] ||
-          sync.nextOpenAt[i] != lastRenderedNextOpen[i])
-      {
-        tft_render_operating_closed(i, sync.nextOpenAt[i].c_str());
-        lastRenderedNextOpen[i] = sync.nextOpenAt[i];
-        operatingClosedRendered[i] = true;
-        lastDrawnToken[i] = "";
-      }
-      continue;
-    }
-
-    if (operatingClosedRendered[i])
-    {
-      operatingClosedRendered[i] = false;
-      lastRenderedNextOpen[i] = "";
-      lastDrawnToken[i] = "";
-    }
-  }
-
-  // Gambar ulang HANYA kalau token berubah (hindari flicker),
-  // maksimal 1 TFT per siklus sync supaya loop tidak lama terblokir.
-  for (int n = 0; n < ACTIVE_LOCKERS; n++)
-  {
-    int idx = (nextTftToRender + n) % ACTIVE_LOCKERS;
-    if (!sync.operatingOpen[idx])
-      continue;
-    if (lastRenderedToken[idx].length() > 0 &&
-        lastRenderedToken[idx] != lastDrawnToken[idx])
-    {
-      // 🔥 LANGSUNG PASSING URL DARI BACKEND
-      tft_render_qr(idx, lastRenderedToken[idx].c_str());
-      lastDrawnToken[idx] = lastRenderedToken[idx];
-      nextTftToRender = (idx + 1) % ACTIVE_LOCKERS;
-      break;
-    }
-  }
-#endif
+  xSemaphoreTake(displayMutex, portMAX_DELAY);
+  latest = sync;
+  memcpy(closeCount, closed, sizeof(closed));
+  xSemaphoreGive(displayMutex);
+  xTaskNotifyGive(displayTask);
 }

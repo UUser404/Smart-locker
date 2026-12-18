@@ -122,21 +122,12 @@
           <input type="text" id="input-access-code" required autocomplete="off" maxlength="8" style="text-transform:uppercase" />
         </label>
         <p id="access-error" class="error-text" hidden></p>
-        <button type="submit" class="btn-primary">Buka Locker</button>
+        <div class="choice-buttons">
+          <button type="submit" value="continue" id="access-continue" class="btn-primary">Buka dan lanjutkan sewa</button>
+          <button type="submit" value="end" class="btn-secondary">Buka dan akhiri sewa</button>
+        </div>
       </form>
       <button class="btn-link" data-action="back-to-home">Bukan locker saya</button>
-    </section>
-
-    <!-- ===================== PILIHAN LANJUT / AKHIRI ===================== -->
-    <section id="screen-access-choice" class="screen">
-      <div class="icon-success">✓</div>
-      <h2>Kode cocok</h2>
-      <p id="choice-hint" class="hint">Permintaan membuka locker sudah diterima. Pilih langkah selanjutnya.</p>
-      <p id="choice-error" class="error-text" hidden></p>
-      <div class="choice-buttons">
-        <button class="btn-primary" data-action="choice-continue">Lanjutkan sewa</button>
-        <button class="btn-secondary" data-action="choice-end">Ambil barang dan akhiri sewa</button>
-      </div>
     </section>
 
     <!-- ===================== MENUNGGU PINTU DITUTUP ===================== -->

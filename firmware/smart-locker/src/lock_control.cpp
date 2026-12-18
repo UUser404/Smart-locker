@@ -15,7 +15,6 @@ void lock_init() {
 void lock_open(int idx) {
   if (idx < 0 || idx >= NUM_LOCKERS)
     return;
-  Serial.printf("[Lock] Buka locker %d\n", idx);
   digitalWrite(RELAY_PINS[idx], LOW); // aktif LOW = relay ON
   unlockedState[idx] = true;
 }
@@ -23,7 +22,6 @@ void lock_open(int idx) {
 void lock_lock(int idx) {
   if (idx < 0 || idx >= NUM_LOCKERS)
     return;
-  Serial.printf("[Lock] Kunci locker %d\n", idx);
   digitalWrite(RELAY_PINS[idx], HIGH); // aktif LOW = relay OFF
   unlockedState[idx] = false;
 }

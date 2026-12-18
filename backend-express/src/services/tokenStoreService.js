@@ -60,6 +60,10 @@ function initLocker(lockerId, {
         controllerId: newControllerId,
         qrTokens: existing.qrTokens || [],
     };
+    // Restart during a rental: restore a scannable token without rotating it.
+    const current = store[lockerId];
+    if (current.frozen && current.status === "occupied" && !current.qrTokens.length)
+        current.qrTokens.push(createToken(Date.now()));
 }
 
 function setStatus(lockerId, status) {
@@ -76,7 +80,16 @@ function setFrozen(lockerId, frozen) {
             qrTokens: []
         };
     }
-    store[lockerId].frozen = frozen;
+    const locker = store[lockerId];
+    locker.frozen = frozen;
+    if (!frozen && locker.status === "empty") {
+        locker.qrTokens = [];
+        rotate(lockerId);
+    }
+}
+
+function createToken(now) {
+    return { token: generateToken(), generatedAt: now, expiresAt: now + TOKEN_VALIDITY_MS };
 }
 
 function rotate(lockerId) {
@@ -86,12 +99,7 @@ function rotate(lockerId) {
     if (locker.frozen) return false;
 
     const now = Date.now();
-    const newToken = {
-        token: generateToken(),
-        generatedAt: now,
-        expiresAt: now + TOKEN_VALIDITY_MS,
-    };
-
+    const newToken = createToken(now);
     const cleaned = locker.qrTokens.filter((t) => t.expiresAt > now);
     cleaned.push(newToken);
 

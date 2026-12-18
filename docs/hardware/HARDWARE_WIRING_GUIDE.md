@@ -424,10 +424,17 @@ datasheet modul; pastikan OUT tidak pernah melebihi 3.3V.
 | TFT crash firmware                        | TFT tidak respons                              | Cek VCC=3.3V, RES (GPIO 5 untuk modul tanpa CS)     |
 | TFT backlight nyala, layar gelap          | Modul tanpa CS: SPI mode / reset salah         | SPI mode 3 + RES ke GPIO 5                          |
 | QR tidak tampil, Serial bilang "digambar" | `startWrite()`/`endWrite()` di luar `fillRect` | Hapus pembungkus (lihat dokumentasi firmware)       |
+| QR hilang saat pintu ditutup | Isi layar mungkin hilang meski URL sama | Periksa log pemulihan dan uji kedua alur sewa di bawah |
 | Layar kosong di firmware penuh            | `ACTIVE_LOCKERS` > jumlah layar terpasang      | Samakan `ACTIVE_LOCKERS` dengan jumlah layar        |
 | Build gagal `pins_arduino.h` hilang       | Paket framework Arduino-ESP32 rusak            | Hapus & unduh ulang paket di `.platformio\packages` |
 | ESP32 reset terus                         | Brownout (arus kurang)                         | Cek buck output ≥2A                                 |
 | WiFi tidak connect                        | ESP32 tidak dapat IP                           | Cek kabel antena di board                           |
+
+#### Uji pemulihan QR pada kedua tahap sewa
+
+1. Saat layanan buka, mulai sewa, buka pintu lalu tutup. Ulangi saat mengakhiri sewa. Pada salah satu percobaan, tunggu lebih dari 10 detik sebelum menutup agar relay sempat terkunci otomatis.
+2. Di Serial Monitor (115200), periksa urutan TERBUKA, TERTUTUP, [Sync] OK, [TFT] Locker 0: pemulihan setelah pintu tertutup, lalu [TFT] QR selesai digambar. Pastikan QR bisa dipindai dan status sewa sesuai tahapnya. Tahan switch tertutup dan pastikan log pemulihan tidak berulang.
+3. Jika log pemulihan belum muncul, periksa respons sync dan ketersediaan URL QR. Di luar jam layanan, periksa pesan jadwal buka. Jika log selesai muncul tetapi layar kosong, bandingkan hasil dengan uji switch tanpa beban solenoid dan periksa apakah banner boot ESP32 muncul kembali.
 
 ---
 

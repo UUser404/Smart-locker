@@ -1,14 +1,12 @@
-const {
-    db: defaultDb
-} = require("../firebase");
+const COMMAND_TTL_MS = 15000;
 const tokenStore = require("./tokenStoreService");
 const {
     getLockerOperatingStatus,
 } = require("./operatingHoursService");
 
 // Ambil semua perintah pending dari locker-locker di satu controller
-async function consumeCommands(db, controllerId) {
-    const snapshot = await db
+async function consumeCommands(db, controllerId, context = {}) {
+    const snapshot = context.snapshot || await db
         .collection("lockers")
         .where("controllerId", "==", controllerId)
         .get();
@@ -29,7 +27,26 @@ async function consumeCommands(db, controllerId) {
         doc,
         locker
     } of commandChecks) {
-        const operatingHours = await getLockerOperatingStatus(db, doc.id);
+        const index = locker.lockerIndex;
+        const device = context.devices?.get(index);
+        if (context.devices && !device) continue;
+        const operatingHours = context.hours?.[index] || await getLockerOperatingStatus(db, doc.id);
+        // Only devices advertising ACK support receive retryable commands.
+        const reliable = typeof device?.ack === "string";
+        const issued = locker.unlockedSince?.toMillis?.();
+        const id = reliable ? doc.id + "-" + issued + "-" + locker.pendingCommand : null;
+        const validMs = COMMAND_TTL_MS - Math.max(0, Date.now() - issued);
+        const expired = reliable && (!Number.isFinite(validMs) || validMs <= 0);
+        const clear = () => {
+            const args = [doc.ref, { pendingCommand: null }];
+            if (doc.updateTime) args.push({ lastUpdateTime: doc.updateTime });
+            batch.update(...args);
+            hasUpdates = true;
+        };
+        if (expired || (reliable && device.ack === id)) {
+            clear();
+            continue;
+        }
         const allowActiveRentalEnd =
             operatingHours.mode === "closed" &&
             locker.pendingEnd === true &&
@@ -45,16 +62,11 @@ async function consumeCommands(db, controllerId) {
                 locker_index: locker.lockerIndex,
                 action: "unlock",
                 pulse_hold: true,
+                ...(reliable ? { command_id: id, valid_ms: validMs } : {}),
             });
-            batch.update(doc.ref, {
-                pendingCommand: null
-            });
-            hasUpdates = true;
-        } else if (operatingHours.mode === "closed") {
-            batch.update(doc.ref, {
-                pendingCommand: null
-            });
-            hasUpdates = true;
+            if (!reliable) clear();
+        } else {
+            clear();
         }
     }
 

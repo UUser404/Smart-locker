@@ -35,13 +35,19 @@ void tft_init() {
     tft[i] = new Adafruit_ST7789(TFT_CS_PINS[i], TFT_DC_PINS[i], TFT_RST_PIN);
 
     // Modul tanpa pin CS terbukti hanya merespons di SPI mode 3
-    tft[i]->init(240, 240, SPI_MODE3);
-    tft[i]->setRotation(0);
+    tft_recover(i);
     tft[i]->fillScreen(TFT_BG_COLOR);
 
     Serial.printf("[TFT] Init locker %d (CS=%d, DC=%d, RST=%d)\n", i,
                   TFT_CS_PINS[i], TFT_DC_PINS[i], TFT_RST_PIN);
   }
+}
+
+void tft_recover(int idx) {
+  if (idx < 0 || idx >= ACTIVE_LOCKERS || !tft[idx])
+    return;
+  tft[idx]->init(240, 240, SPI_MODE3);
+  tft[idx]->setRotation(0);
 }
 
 void tft_clear(int idx) {
@@ -50,16 +56,14 @@ void tft_clear(int idx) {
   tft[idx]->fillScreen(TFT_BG_COLOR);
 }
 
-void tft_render_qr(int idx, const char *url) {
+bool tft_render_qr(int idx, const char *url) {
   if (idx < 0 || idx >= ACTIVE_LOCKERS || tft[idx] == nullptr) {
     Serial.printf("[TFT] render_qr dibatalkan: idx=%d tft=%s\n", idx,
                   (idx >= 0 && idx < NUM_LOCKERS && tft[idx]) ? "ada" : "null");
-    return;
+    return false;
   }
 
-  // LANGSUNG PAKAI URL DARI BACKEND
-  Serial.printf("[TFT] Locker %d render QR URL: %s (panjang=%d)\n", idx, url,
-                (int)strlen(url));
+  Serial.printf("[TFT] Locker %d render QR\n", idx);
 
   // Generate QR matrix
   QRCode qrcode;
@@ -78,7 +82,7 @@ void tft_render_qr(int idx, const char *url) {
   if (rc != 0) {
     Serial.println("[TFT] ERROR: pembuatan QR gagal, penggambaran dibatalkan");
     tft_render_message(idx, "QR GAGAL", "rc != 0");
-    return;
+    return false;
   }
 
   // Hitung ukuran per modul (pixel)
@@ -144,6 +148,7 @@ void tft_render_qr(int idx, const char *url) {
 
   Serial.printf("[TFT] QR selesai digambar: %d kotak, %lu ms\n", drawn,
                 millis() - t0);
+  return true;
 }
 
 void tft_render_message(int idx, const char *line1, const char *line2) {

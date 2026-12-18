@@ -306,7 +306,7 @@ Endpoint utama firmware yang **menggabungkan `/poll` dan `/report` menjadi satu
 request**. Kode firmware mengirim state pintu + solenoid secara berkala, dan
 backend mendeteksi transisi pintu dengan membandingkan state sebelumnya.
 
-Setiap `/sync` yang berhasil memperbarui `lastSeenAt` pada dokumen controller.
+Untuk mengurangi penulisan, sinkronisasi memperbarui paling sering sekali per lima detik nilai `lastSeenAt` pada dokumen controller.
 Nilai tersebut dipakai oleh `GET /api/admin/devices/status` untuk menghitung
 status koneksi ESP32.
 
@@ -322,6 +322,16 @@ Memerlukan header `X-Device-Token` (lihat bagian 5.0).
 | `lockers[].index`       | number  | Index locker (0-3)                    |
 | `lockers[].door_open`   | boolean | `true` jika pintu sedang terbuka      |
 | `lockers[].solenoid_on` | boolean | `true` jika solenoid sedang energized |
+| lockers[].ack | string opsional | ID perintah terakhir yang diterima ESP32, kosong saat belum ada |
+
+Firmware dengan ack menerima command_id dan valid_ms pada perintah unlock.
+Backend mengirim ulang ID yang sama sampai menerima ack, mendeteksi penutupan,
+atau masa berlaku 15 detik habis. Firmware menyimpan ID di NVS sebelum
+mengantrekan perintah agar pengiriman ulang tidak memicu pulsa kedua.
+ACK menunjukkan penerimaan perintah. Periksa sensor untuk memastikan pintu
+benar-benar terbuka. Firmware lama tanpa ack tetap memakai pengiriman satu kali.
+Saat sewa selesai, respons sync yang sama sudah memuat URL QR baru.
+
 
 **Contoh request:**
 
@@ -350,9 +360,9 @@ Memerlukan header `X-Device-Token` (lihat bagian 5.0).
 
 **Logic backend:**
 
-1. Backend menyimpan state pintu dari request sebelumnya per locker (in-memory).
+1. Backend menyimpan state pintu dari request sebelumnya per locker di Firestore (field doorOpen, default false).
 2. Saat request baru masuk, backend bandingkan `door_open`:
-   - `false → true` = pintu baru terbuka → log saja
+   - `false → true` = pintu baru terbuka → simpan doorOpen = true
    - `true → false` = pintu baru tertutup → jalankan logic `closed` (sama seperti `/report`)
 3. Response berisi `commands` + `qr_tokens` berupa URL web lengkap.
 
@@ -494,7 +504,7 @@ Endpoint yang diproteksi JWT:
 Admin dan petugas memakai endpoint yang sama. Firmware memperbarui `lastSeenAt`
 ketika berhasil mengirim `/sync` (atau endpoint firmware `/poll` dan `/report`
 yang lama). Perangkat dianggap online bila sinkronisasi terakhir terjadi dalam
-15 detik terakhir; firmware utama mengirim `/sync` setiap 2 detik.
+15 detik terakhir; firmware utama mengirim `/sync` dengan interval target 1 detik.
 
 **Contoh response (200):**
 
@@ -791,7 +801,7 @@ menghilangkan seluruh risiko penyalahgunaan.
 **Cara kerja:**
 
 1. Selama locker berstatus `empty`, backend generate token acak pendek per locker dan **merotasinya tiap 5 detik** (in-memory, tanpa write ke Firestore — untuk hemat quota)
-2. Begitu locker berpindah ke `occupied` (ada yang berhasil sewa), backend **membekukan token itu** — tidak dirotasi lagi selama sesi berjalan, supaya QR yang ditampilkan tetap sama saat user yang sama scan ulang untuk ambil barang (bagian 3). Token kembali dirotasi begitu sesi selesai dan locker balik `empty`
+2. Begitu locker berpindah ke `occupied` (ada yang berhasil sewa), backend **membekukan token itu** — tidak dirotasi lagi selama sesi berjalan, supaya QR yang ditampilkan tetap sama saat user yang sama scan ulang untuk ambil barang (bagian 3). Jika backend restart, sesi aktif menerima token pengganti saat inisialisasi. Pindai kembali TFT setelah sync berhasil. Saat sewa selesai, backend menghapus riwayat sesi tadi dan langsung membuat QR baru.
 3. URL web lengkap (domain dari `WEB_BASE_URL`, path locker, dan query
    `token`) dikirim ke firmware dalam `qr_tokens` pada response `/sync`.
 4. Firmware menampilkan URL sebagai QR di layar TFT.
@@ -997,5 +1007,5 @@ Pemerintah buka darurat admin/petugas tidak dibatasi jam operasional.
 - [x] Device auth token untuk endpoint firmware (`/poll`, `/report`, `/sync`)
 - [x] Token QR disimpan **in-memory** untuk hemat Firestore quota
 - [x] Endpoint `/sync` sebagai alternatif `/poll` + `/report` (1 request gabungan)
-- [x] Interval polling firmware final: 2 detik
+- [x] Interval polling firmware terbaru: 1 detik
 - [ ] Mekanisme pembayaran (rencana masa depan, di luar sesi diakhiri) — **belum didesain, di luar scope prototipe kampus**

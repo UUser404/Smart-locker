@@ -17,7 +17,7 @@
 #define ENABLE_DOOR_SENSOR true
 #else
 #define ACTIVE_LOCKERS 1
-#define ENABLE_TFT false
+#define ENABLE_TFT true
 #define ENABLE_DOOR_SENSOR true
 #endif
 
@@ -35,7 +35,7 @@
 #define CONTROLLER_ID "esp32_01"
 #endif
 
-#define POLL_INTERVAL_MS 2000
+#define POLL_INTERVAL_MS 1000
 #define HTTP_TIMEOUT_MS 10000
 
 #ifndef DEVICE_TOKEN
