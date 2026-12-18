@@ -433,8 +433,10 @@ datasheet modul; pastikan OUT tidak pernah melebihi 3.3V.
 #### Uji pemulihan QR pada kedua tahap sewa
 
 1. Saat layanan buka, mulai sewa, buka pintu lalu tutup. Ulangi saat mengakhiri sewa. Pada salah satu percobaan, tunggu lebih dari 10 detik sebelum menutup agar relay sempat terkunci otomatis.
-2. Di Serial Monitor (115200), periksa urutan TERBUKA, TERTUTUP, [Sync] OK, [TFT] Locker 0: pemulihan setelah pintu tertutup, lalu [TFT] QR selesai digambar. Pastikan QR bisa dipindai dan status sewa sesuai tahapnya. Tahan switch tertutup dan pastikan log pemulihan tidak berulang.
-3. Jika log pemulihan belum muncul, periksa respons sync dan ketersediaan URL QR. Di luar jam layanan, periksa pesan jadwal buka. Jika log selesai muncul tetapi layar kosong, bandingkan hasil dengan uji switch tanpa beban solenoid dan periksa apakah banner boot ESP32 muncul kembali.
+2. Di Serial Monitor (115200), periksa TERBUKA, TERTUTUP dan [Sync] OK. Setelah mulai sewa atau lanjut sewa, periksa redraw tanpa reset. Setelah akhir sewa di v3.3, cari [TFT] Backend: empty dan satu log Reset ST7789 setelah sewa selesai. Pastikan QR bisa dipindai dan berganti selama dua interval berikutnya tanpa reset tambahan.
+3. Jika layar tetap rusak, gunakan monitor yang sudah terbuka dan kirim `TFT_RESET` diikuti Enter (LF atau CR). Setelah sync pertama pada v3.2 dengan satu TFT, cari log `[TFT] Reset manual ST7789`. Pastikan banner boot ESP32 tidak muncul dan periksa hasil scan.
+4. Untuk membedakan pemicu, bandingkan satu siklus switch saat loker kosong dan relay OFF dengan penutupan saat relay aktif. Catat apakah gangguan muncul saat TERBUKA, TERTUTUP, Relay OFF atau redraw. Jika glitch hanya terjadi saat Relay OFF, periksa catu daya dan gangguan dari beban sebelum mengubah firmware lagi.
+
 
 ---
 

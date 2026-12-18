@@ -118,9 +118,36 @@ bool tft_render_qr(int idx, const char *url) {
 
   unsigned long t0 = millis();
 
-  // Latar putih (sekaligus quiet zone)
-  tft[idx]->fillScreen(QR_LIGHT_COLOR);
-  Serial.println("[TFT] fillScreen putih selesai");
+  // Stream a complete image in one SPI transaction, including the margins.
+  // Reuse each module row without allocating a 115 KB frame buffer.
+  uint16_t row[TFT_WIDTH];
+  int drawn = 0;
+  int previous = -2;
+  const int left = offsetX + QR_QUIET_ZONE * moduleSize;
+  const int top = offsetY + QR_QUIET_ZONE * moduleSize;
+  if (left < 0 || top < 0 || left + moduleSize * qrcode.size > TFT_WIDTH ||
+      top + moduleSize * qrcode.size > TFT_HEIGHT)
+    return false;
+
+  tft[idx]->startWrite();
+  tft[idx]->setAddrWindow(0, 0, TFT_WIDTH, TFT_HEIGHT);
+  for (int py = 0; py < TFT_HEIGHT; ++py) {
+    const int y = py < top ? -1 : (py - top) / moduleSize;
+    if (y != previous) {
+      memset(row, 0xff, sizeof(row));
+      if (y >= 0 && y < qrcode.size) {
+        for (int x = 0; x < qrcode.size; ++x) {
+          if (!qrcode_getModule(&qrcode, x, y)) continue;
+          for (int dx = 0; dx < moduleSize; ++dx)
+            row[left + x * moduleSize + dx] = QR_DARK_COLOR;
+          ++drawn;
+        }
+      }
+      previous = y;
+    }
+    tft[idx]->writePixels(row, TFT_WIDTH);
+  }
+  tft[idx]->endWrite();
 
 #if TFT_DIAG
   // Penanda 4 sudut: merah kiri-atas, hijau kanan-atas,
@@ -132,19 +159,6 @@ bool tft_render_qr(int idx, const char *url) {
   Serial.println("[TFT] penanda sudut tergambar, tunggu 1.5 dtk");
   delay(1500);
 #endif
-
-  // Gambar hanya modul gelap.
-  int drawn = 0;
-  for (uint8_t y = 0; y < qrcode.size; y++) {
-    for (uint8_t x = 0; x < qrcode.size; x++) {
-      if (!qrcode_getModule(&qrcode, x, y))
-        continue;
-      int px = offsetX + (x + QR_QUIET_ZONE) * moduleSize;
-      int py = offsetY + (y + QR_QUIET_ZONE) * moduleSize;
-      tft[idx]->fillRect(px, py, moduleSize, moduleSize, QR_DARK_COLOR);
-      drawn++;
-    }
-  }
 
   Serial.printf("[TFT] QR selesai digambar: %d kotak, %lu ms\n", drawn,
                 millis() - t0);

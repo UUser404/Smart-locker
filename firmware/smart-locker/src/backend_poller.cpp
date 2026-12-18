@@ -3,6 +3,9 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
+static WiFiClientSecure client;
+static HTTPClient http;
+
 PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
                         const bool solenoidOn[NUM_LOCKERS], const String ack[NUM_LOCKERS]) {
   PollResult result;
@@ -33,11 +36,9 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
   serializeJson(doc, payload);
 
   // HTTPS
-  static WiFiClientSecure client;
   client.setInsecure();
   client.setHandshakeTimeout(5);
 
-  static HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setConnectTimeout(4000);
   http.setReuse(true);
@@ -110,4 +111,32 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
 
   result.success = true;
   return result;
+}
+bool backend_locker_empty(const String &qrUrl, bool &empty) {
+  // Reuse the backend TLS connection. Never send a request to a QR-supplied host.
+  int query = qrUrl.indexOf("?token=");
+  if (query < 1 || query + 7 >= (int)qrUrl.length()) return false;
+  int slash = qrUrl.lastIndexOf('/', query);
+  if (slash < 0 || slash + 1 == query) return false;
+  String id = qrUrl.substring(slash + 1, query);
+  String token = qrUrl.substring(query + 7);
+  for (const String &part : {id, token}) {
+    for (unsigned i = 0; i < part.length(); ++i) {
+      char ch = part[i];
+      if (!isalnum((unsigned char)ch) && ch != '_' && ch != '-') return false;
+    }
+  }
+  String url = String(BACKEND_BASE_URL) + "/lockers/" + id + "/status?token=" + token;
+  if (!http.begin(client, url)) return false;
+  http.setTimeout(3000);
+  int code = http.GET();
+  String body = code == 200 ? http.getString() : String();
+  if (code != 200) client.stop();
+  http.end();
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  JsonDocument data;
+  if (code != 200 || deserializeJson(data, body) ||
+      id != (data["locker_id"] | "") || !data["status"].is<const char *>()) return false;
+  empty = data["status"] == "empty";
+  return true;
 }

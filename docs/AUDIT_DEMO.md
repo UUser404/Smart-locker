@@ -41,3 +41,13 @@
 | 02 / 1–10 | | | | | | Belum diuji |
 
 Keputusan lanjut memerlukan hasil fisik yang konsisten, batas relay terverifikasi dan jalur pemulihan yang bisa digunakan petugas. Simpan bukti tanpa kode akses atau data pribadi.
+
+## Pemantauan langsung COM4 pada 18 Desember 2026
+
+Controller esp32_01 sesuai konfirmasi operator. Firmware terpasang, tanpa flash ulang. Selama 180 detik monitor mencatat 170 sync berhasil, median 180 ms, persentil ke-95 320 ms, maksimum 509 ms. Tidak terlihat error sync atau restart. Firmware melaporkan 34 kali selesai menggambar QR. Durasi penggambaran 78 sampai 81 ms.
+
+Tidak ada log Relay ON, Relay OFF atau perubahan Door pada jendela tersebut. Hasil ini hanya mencakup kondisi siaga. Belum ada bukti mengenai waktu klik ke solenoid, penguncian, atau keterbacaan QR fisik setelah kedua penutupan. Token baru tidak disuntikkan atau diuji secara terpisah.
+
+## Verifikasi v3.3 pada COM4
+
+Upload esp32_01 berhasil dan hash terverifikasi. Dalam 90 detik pemantauan setelah flash, Serial mencatat 88 sync sukses dan 18 render QR selesai. Tidak ada log relay, perubahan pintu, atau reset TFT otomatis selama periode tersebut. Tes C++ lokal door_cycle dan rental_display lulus. Uji akhir sewa fisik masih terbuka. Pastikan satu reset ST7789 setelah konfirmasi empty, kemudian verifikasi dua rotasi QR dengan kamera tanpa reset tambahan.

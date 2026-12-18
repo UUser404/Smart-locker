@@ -69,7 +69,7 @@ Wiring bench (1 layar):
 - Dalam operasi normal, firmware menggambar QR saat URL berubah atau layanan kembali buka. Maksimal satu QR digambar per siklus sinkronisasi.
 - Saat pintu berubah dari terbuka ke tertutup setelah debounce 50 ms, firmware menjadwalkan pemulihan layar sekali, termasuk jika relay sudah mati karena timeout. Menahan switch tetap tertutup tidak memicu pemulihan berulang.
 - Pemulihan menunggu respons sukses dari POST /firmware/{controllerId}/sync. Saat layanan buka, firmware menunggu URL di `qr_tokens` untuk indeks lokal dan menggambar ulang meski URL sama. Saat `operating_hours` menyatakan layanan tutup, layar menampilkan jadwal buka. Kegagalan membuat QR membatalkan cache agar firmware mencoba lagi.
-- Dengan `ACTIVE_LOCKERS = 1`, firmware menginisialisasi ulang ST7789 sebelum menggambar. Untuk beberapa layar, firmware hanya menggambar ulang karena pin RES dipakai bersama. Pemulihan fisik masih perlu diuji.
+- Penutupan biasa memicu gambar ulang tanpa pulsa RES. Untuk satu layar setelah sync sukses, kirim `TFT_RESET` di Serial Monitor 115200 dengan akhir baris LF atau CR. Task TFT menginisialisasi ulang ST7789 dan menampilkan konten terakhir. Perintah ini tidak mengubah relay atau status sewa. Hindari membuka ulang port bila adaptor memicu auto-reset ESP32.
 - Konflik merge git yang sempat tersisa di file ini sudah dibersihkan.
 - Log Serial baru: `[Door] Locker N: TERBUKA/TERTUTUP` saat transisi lolos debounce, dan `[Sync] OK ([Sync] OK=...)` agar bisa dicocokkan dengan log backend.
 
@@ -83,7 +83,7 @@ Wiring bench (1 layar):
 
 - SPI mode 3 + RES via `TFT_RST_PIN` (lihat Konfigurasi TFT).
 - Warna QR dibalik menjadi **modul hitam di latar putih** (QR standar, lebih mudah dibaca scanner).
-- QR digambar **tanpa `startWrite()`/`endWrite()` di luar loop `fillRect`**. Dengan pembungkus itu QR tidak tampil (log Serial menyatakan "digambar" tetapi layar hanya menampilkan penanda uji). Mekanisme persisnya dugaan (transaksi SPI bersarang di ESP32); hasilnya terbukti: QR tampil setelah pembungkus dihapus.
+- Renderer v3.2 mengirim piksel hitam dan putih per baris dengan `setAddrWindow` dan `writePixels` dalam satu transaksi SPI. Tidak ada pengosongan layar putih sebelum QR. Hindari memanggil `fillRect` di dalam transaksi tersebut. Verifikasi fisik panel masih diperlukan.
 - Flag `TFT_DIAG` (default 1): log detail, dump ASCII QR, dan 4 kotak penanda sudut. Set ke **0** untuk mode normal.
 
 **`platformio.ini`**
@@ -223,6 +223,14 @@ pio device monitor -b 115200    # Serial Monitor
 - **Auto-lock** berjalan di task relay terpisah. Periksa durasi aktual dari log Relay OFF saat koneksi lambat atau terputus.
 - **Sumber QR:** firmware menerima URL web lengkap pada `qr_tokens` dari `/sync`; backend membangkitkan dan merotasi token di memori. Token dummy hanya digunakan pada environment `bench`. Untuk verifikasi, pindai QR dengan kamera bawaan HP dan pastikan tautan memuat path locker serta query `token`; status dapat dicek lewat `GET /api/lockers/{locker_id}/status?token={token}`.
 
+### Pemulihan TFT setelah akhir sewa (v3.3)
+
+Untuk konfigurasi satu TFT, firmware mencatat QR saat menerima unlock. Setelah siklus buka-tutup dilaporkan ke backend dan relay OFF, firmware menunggu URL berbeda. Selama maksimal 15 detik sejak sync penutupan, firmware memeriksa GET /api/lockers/{id}/status dengan token QR terbaru. Permintaan memakai alamat backend di konfigurasi. Kegagalan sementara dicoba kembali pada sync berikutnya.
+
+Jika ID sesuai dan status empty, task layar menunggu sampai minimal 500 ms sejak respons sync penutupan, memeriksa kembali pintu dan relay, lalu menjalankan reset ST7789 sekali dan menggambar QR. Waktu tunggu ini tidak menahan task relay. Status occupied, jam layanan tutup, switch tanpa unlock, dan rotasi biasa tidak memicu reset. Jika status gagal terkonfirmasi, gunakan TFT_RESET bila diperlukan.
+
+Log yang diharapkan pada akhir sewa adalah [TFT] Backend: empty, [TFT] Reset ST7789 setelah sewa selesai, lalu [TFT] QR selesai digambar. Pastikan pulsa reset tidak berulang pada rotasi berikutnya.
+
 ### Pengujian lokal logika pintu
 
 Dari firmware/smart-locker, jalankan di PowerShell dengan MinGW.
@@ -230,6 +238,8 @@ Dari firmware/smart-locker, jalankan di PowerShell dengan MinGW.
 ~~~powershell
 $out = Join-Path $env:TEMP 'locker-door-unit.exe'
 g++ -std=c++11 -Wall -Wextra test/host/door_cycle.cpp -o $out
+if ($LASTEXITCODE -eq 0) { & $out }
+g++ -std=c++11 -Wall -Wextra test/host/rental_display.cpp -o $out
 if ($LASTEXITCODE -eq 0) { & $out }
 ~~~
 

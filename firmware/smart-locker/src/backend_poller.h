@@ -22,3 +22,5 @@ PollResult backend_sync(const bool doorOpen[NUM_LOCKERS],
                         const bool solenoidOn[NUM_LOCKERS], const String ack[NUM_LOCKERS]);
 
 #endif
+// Return false on transport errors, expired tokens or malformed responses.
+bool backend_locker_empty(const String &qrUrl, bool &empty);

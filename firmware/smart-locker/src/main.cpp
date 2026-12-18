@@ -12,6 +12,7 @@
 #include <Preferences.h>
 
 #include "door_cycle.h"
+#include "rental_display.h"
 static TaskHandle_t networkTask;
 static QueueHandle_t unlockQueue;
 static SemaphoreHandle_t displayMutex;
@@ -22,6 +23,7 @@ static portMUX_TYPE guard = portMUX_INITIALIZER_UNLOCKED;
 
 static Hardware state[NUM_LOCKERS] = {};
 static PollResult latest;
+static uint32_t resetGeneration = 0, resetClosedAt = 0;
 static uint32_t closeCount[NUM_LOCKERS];
 
 static void runHardware(void *) {
@@ -70,7 +72,7 @@ String lastRenderedToken[NUM_LOCKERS]; // token terbaru dari backend
 String lastDrawnToken[NUM_LOCKERS];    // token yang sudah tergambar di TFT
 String lastRenderedNextOpen[NUM_LOCKERS];
 bool operatingClosedRendered[NUM_LOCKERS] = {false};
-bool recoverDisplay[NUM_LOCKERS] = {false};
+bool redrawDisplay[NUM_LOCKERS] = {false};
 
 int nextTftToRender = 0;
 static void render(const PollResult &sync) {
@@ -89,17 +91,15 @@ static void render(const PollResult &sync) {
 #if ENABLE_TFT
   for (int i = 0; i < ACTIVE_LOCKERS; i++)
   {
-    if (recoverDisplay[i])
+    if (redrawDisplay[i])
     {
-      // Tunggu konten valid sebelum reset. RES bersama mereset semua TFT.
+      // A door edge only invalidates the image. Never pulse RES here.
       if (sync.operatingOpen[i] && !sync.qrTokens[i].length())
         continue;
-      Serial.printf("[TFT] Locker %d: pemulihan setelah pintu tertutup\n", i);
-      if (ACTIVE_LOCKERS == 1)
-        tft_recover(i);
+      Serial.printf("[TFT] Locker %d: redraw tanpa reset\n", i);
       lastDrawnToken[i] = "";
       operatingClosedRendered[i] = false;
-      recoverDisplay[i] = false;
+      redrawDisplay[i] = false;
     }
     if (!sync.operatingOpen[i])
     {
@@ -127,7 +127,7 @@ static void render(const PollResult &sync) {
   for (int n = 0; n < ACTIVE_LOCKERS; n++)
   {
     int idx = (nextTftToRender + n) % ACTIVE_LOCKERS;
-    if (!sync.operatingOpen[idx] || recoverDisplay[idx])
+    if (!sync.operatingOpen[idx] || redrawDisplay[idx])
       continue;
     if (lastRenderedToken[idx].length() > 0 &&
         lastRenderedToken[idx] != lastDrawnToken[idx])
@@ -141,18 +141,59 @@ static void render(const PollResult &sync) {
 #endif
 }
 
+// Only the display task touches the panel after setup.
+static bool manualResetRequested() {
+  static const char command[] = "TFT_RESET";
+  static size_t matched = 0;
+  while (Serial.available()) {
+    const int c = Serial.read();
+    if (c == '\r' || c == '\n') {
+      bool complete = matched == sizeof(command) - 1;
+      matched = 0;
+      if (complete) return true;
+    } else if (matched < sizeof(command) - 1 && c == command[matched]) {
+      ++matched;
+    } else {
+      matched = sizeof(command);
+    }
+  }
+  return false;
+}
+
 static void runDisplay(void *) {
+  uint32_t handled = 0;
   uint32_t seen[NUM_LOCKERS] = {};
   while (true) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    bool updated = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100)) > 0;
+    bool reset = manualResetRequested();
+    if (!updated && !reset) continue;
     xSemaphoreTake(displayMutex, portMAX_DELAY);
     PollResult frame = latest;
     for (int i = 0; i < ACTIVE_LOCKERS; ++i) {
-      if (seen[i] != closeCount[i]) recoverDisplay[i] = true;
+      if (seen[i] != closeCount[i]) redrawDisplay[i] = true;
       seen[i] = closeCount[i];
     }
+    bool automatic = handled != resetGeneration;
+    handled = resetGeneration;
+    uint32_t closedAt = resetClosedAt;
     xSemaphoreGive(displayMutex);
-    render(frame);
+    if (automatic) {
+      uint32_t wait = settleDelay(millis(), closedAt);
+      if (wait) vTaskDelay(pdMS_TO_TICKS(wait));
+      portENTER_CRITICAL(&guard);
+      bool idle = !state[0].on && !state[0].open && state[0].closes == seen[0];
+      portEXIT_CRITICAL(&guard);
+      automatic = idle && frame.operatingOpen[0] && frame.qrTokens[0].length();
+    }
+    if ((reset || automatic) && ACTIVE_LOCKERS == 1 && ENABLE_TFT && frame.success) {
+      Serial.println(automatic ? "[TFT] Reset ST7789 setelah sewa selesai"
+                               : "[TFT] Reset manual ST7789");
+      tft_recover(0);
+      lastDrawnToken[0] = "";
+      operatingClosedRendered[0] = false;
+      redrawDisplay[0] = false;
+    }
+    if (frame.success) render(frame);
   }
 }
 
@@ -171,7 +212,7 @@ void setup()
   Serial.println("================================");
   Serial.print("MAC Address : ");
   Serial.println(wifi_get_mac());
-  Serial.println("Smart Locker Firmware v3.1 (sync)");
+  Serial.println("Smart Locker Firmware v3.3 (TFT rental recovery)");
   Serial.println("================================");
   Serial.printf("[Sys] Build mode: %s\n", BUILD_MODE == BUILD_MODE_PRODUCTION
                                               ? "PRODUCTION"
@@ -224,6 +265,8 @@ void loop() {
   static unsigned long last = 0;
   static DoorReport report[NUM_LOCKERS];
   static uint32_t closed[NUM_LOCKERS] = {};
+  static RentalDisplay recovery;
+  static String unlockQr;
   static bool urgent = true;
   esp_task_wdt_reset();
   unsigned long elapsed = millis() - last;
@@ -257,11 +300,29 @@ void loop() {
     if (id.length() && id == ack[i]) continue;
     if (id.length() && !history.putString(String(i).c_str(), id)) continue;
     if (xQueueSend(unlockQueue, &i, pdMS_TO_TICKS(100)) == pdTRUE) {
+      if (ACTIVE_LOCKERS == 1 && ENABLE_TFT) {
+        recovery.unlock(sample[i].closes);
+        unlockQr = sync.qrTokens[i];
+      }
       ack[i] = id;
       urgent = true;
     }
   }
+  if (recovery.shouldCheck(closed[0], millis(),
+                           !open[0] && !on[0] && sync.operatingOpen[0],
+                           sync.qrTokens[0].length() && sync.qrTokens[0] != unlockQr)) {
+    bool empty = false;
+    esp_task_wdt_reset();
+    if (backend_locker_empty(sync.qrTokens[0], empty)) {
+      recovery.confirm(empty);
+      Serial.println(empty ? "[TFT] Backend: empty" : "[TFT] Sewa masih aktif");
+    } else {
+      Serial.println("[TFT] Status belum terkonfirmasi, tunggu sync berikutnya");
+    }
+  }
   xSemaphoreTake(displayMutex, portMAX_DELAY);
+  resetGeneration = recovery.generation;
+  resetClosedAt = recovery.closedAt;
   latest = sync;
   memcpy(closeCount, closed, sizeof(closed));
   xSemaphoreGive(displayMutex);
