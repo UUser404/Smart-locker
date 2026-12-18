@@ -201,6 +201,8 @@ async function validateAndFetchStatus(lockerId, token) {
 
     const outsideHours =
       state.operatingHours?.mode === "closed";
+    document.getElementById("access-continue").disabled =
+      outsideHours || data.status === "needs_attention";
     const canEndActiveRental =
       state.operatingHours?.can_end_active_rental === true;
 
@@ -348,8 +350,11 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = document.getElementById("input-access-code").value.trim().toUpperCase();
   const errorEl = document.getElementById("access-error");
-  const submitBtn = e.target.querySelector('button[type="submit"]');
-
+  const form = e.target;
+  const action = e.submitter?.value;
+  if (form.dataset.busy || !["continue", "end"].includes(action) || e.submitter.disabled) return;
+  const submitBtn = e.submitter;
+  const originalLabel = submitBtn.textContent;
   errorEl.hidden = true;
 
   if (!code || code.length < 6 || code.length > 8) {
@@ -358,6 +363,7 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
     return;
   }
 
+  form.dataset.busy = "1";
   submitBtn.disabled = true;
   submitBtn.textContent = "Memeriksa...";
 
@@ -365,7 +371,7 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
     const res = await fetchWithTimeout(`${kApiBaseUrl}/lockers/${state.lockerId}/access`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, action: "continue" }),
+      body: JSON.stringify({ code, action }),
     });
 
     const data = await readResponseJson(res);
@@ -389,9 +395,7 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
       return;
     }
 
-    // Simpan kode untuk aksi "Akhiri Sewa" berikutnya
-    state.uniqueCode = code;
-
+    document.getElementById("input-access-code").value = "";
     // Coba restore rental_id dari localStorage (kalau user refresh)
     const saved = loadSession();
     if (saved && saved.lockerId === state.lockerId) {
@@ -399,75 +403,26 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
       state.startedAt = new Date(saved.startedAt);
     }
 
-    const continueButton = document.querySelector('[data-action="choice-continue"]');
-    const choiceHint = document.getElementById("choice-hint");
-    continueButton.hidden =
-      state.lockerStatus === "needs_attention" ||
-      state.operatingHours?.mode === "closed";
-    choiceHint.textContent = state.lockerStatus === "needs_attention"
-      ? "Locker perlu diperiksa. Ambil barang lalu akhiri sewa."
-      : "Pilih untuk melanjutkan sewa atau mengakhiri sewa setelah mengambil barang.";
-    showScreen("screen-access-choice");
-  } catch (err) {
-    errorEl.textContent = err.message || "Layanan sedang bermasalah. Coba lagi.";
-    errorEl.hidden = false;
-  } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = "Buka Locker";
-  }
-});
-
-// ============================================================
-// STEP 4: Pilihan lanjut / akhiri sewa
-// ============================================================
-document.querySelector('[data-action="choice-continue"]').addEventListener("click", () => {
-  if (state.lockerStatus === "needs_attention") return;
-  document.getElementById("session-locker-id").textContent = state.lockerId;
-  showScreen("screen-session-active");
-  startSessionTimer();
-});
-
-document.querySelector('[data-action="choice-end"]').addEventListener("click", async () => {
-  const errorEl = document.getElementById("choice-error");
-  const endButton = document.querySelector('[data-action="choice-end"]');
-  errorEl.hidden = true;
-
-  if (!state.uniqueCode) {
-    errorEl.textContent = "Kode unik tidak tersedia. Pindai QR locker dan masukkan kode lagi.";
-    errorEl.hidden = false;
-    return;
-  }
-
-  // Tampilkan status selesai hanya setelah sistem mengonfirmasi pintu tertutup.
-  endButton.disabled = true;
-  try {
-    const res = await fetchWithTimeout(`${kApiBaseUrl}/lockers/${state.lockerId}/access`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: state.uniqueCode, action: "end" }),
-    });
-    const data = await readResponseJson(res);
-    if (!res.ok) {
-      errorEl.textContent = customerErrorMessage(
-        data,
-        res.status,
-        "Sewa belum dapat diakhiri. Coba lagi atau minta bantuan petugas.",
-      );
-      errorEl.hidden = false;
+    if (action === "continue") {
+      document.getElementById("session-locker-id").textContent = state.lockerId;
+      showScreen("screen-session-active");
+      if (state.rentalId) startSessionTimer();
       return;
     }
   } catch (err) {
-    errorEl.textContent = err.message || "Layanan sedang bermasalah. Coba lagi.";
+    errorEl.textContent = err.message || "Permintaan belum terkonfirmasi. Periksa pintu sebelum mencoba lagi.";
     errorEl.hidden = false;
     return;
   } finally {
-    endButton.disabled = false;
+    delete form.dataset.busy;
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalLabel;
   }
 
   const endingStatus = document.getElementById("ending-status");
   endingStatus.textContent = state.rentalId
-    ? "Permintaan diterima. Pastikan pintu tertutup; status sewa akan diperbarui otomatis setelah locker terkonfirmasi."
-    : "Permintaan diterima. Pastikan pintu tertutup. Status sewa belum dapat diperiksa dari perangkat ini; hubungi petugas jika belum berubah.";
+    ? "Buka pintu, ambil barang lalu tutup kembali. Status sewa akan diperbarui otomatis setelah locker terkonfirmasi."
+    : "Buka pintu, ambil barang lalu tutup kembali. Status sewa belum dapat diperiksa dari perangkat ini; hubungi petugas jika belum berubah.";
   showScreen("screen-session-ending");
   if (state.rentalId) startSessionTimer();
 });
