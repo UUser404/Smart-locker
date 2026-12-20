@@ -35,6 +35,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   late final AuthService _authService;
 
   int _mobileIndex = 0;
+  final _hoursKey = GlobalKey<AdminOperatingHoursScreenState>();
+
+  Future<void> _selectWebPage(int index) async {
+    if (index == _webIndex) return;
+    final hours = _hoursKey.currentState;
+    if (hours != null && !await hours.confirmLeaving()) return;
+    if (mounted) setState(() => _webIndex = index);
+  }
+
   int _webIndex = 0;
   RentalStats? _stats;
   List<RentalRecord> _rentals = [];
@@ -360,6 +369,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   );
 
   Widget _buildOperatingHours() => AdminOperatingHoursScreen(
+    key: _hoursKey,
     schedules: _operatingHours,
     loading: _operatingHoursLoading,
     error: _operatingHoursError,
@@ -403,7 +413,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
                       selectedIndex: _webIndex,
                       destinations: _webDestinations,
                       name: widget.session.nama,
-                      onSelected: (index) => setState(() => _webIndex = index),
+                      onSelected: _selectWebPage,
                     ),
                   ),
                   Expanded(

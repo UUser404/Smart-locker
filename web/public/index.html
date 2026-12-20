@@ -12,26 +12,39 @@
 
 <div class="app">
   <header class="app-header">
+    <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <rect width="32" height="32" rx="9" fill="var(--primary)"/>
+      <path d="M9 25V7h14v18H9Zm4-14h6m-6 3h6m-7 4v3" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
     <h1>Smart Locker</h1>
   </header>
 
   <main id="app-main">
+    <section id="screen-checking" class="screen" role="status">
+      <h2>Memeriksa status locker…</h2>
+      <progress aria-label="Memeriksa QR"></progress>
+    </section>
 
     <!-- ===================== HALAMAN AWAL ===================== -->
     <section id="screen-home" class="screen active">
       <div class="welcome-card">
-        <div class="brand-mark" aria-hidden="true">SL</div>
-        <p class="eyebrow">SMART LOCKER</p>
-        <h2>Simpan barang dengan mudah</h2>
-        <p class="hint">Pindai QR pada locker menggunakan kamera atau aplikasi pemindai di ponsel. Halaman ini akan terbuka otomatis.</p>
+        <p class="eyebrow">PANDUAN SEWA</p>
+        <h2>Mulai dari QR di pintu locker</h2>
+        <p id="page-error" class="error-text" role="alert" hidden></p>
         <div class="instruction-card">
           <span class="instruction-number">1</span>
-          <p>Arahkan kamera ponsel ke QR yang tampil pada locker, lalu buka tautan yang muncul.</p>
+          <p>Pindai QR dengan kamera ponsel dan buka tautannya.</p>
         </div>
-        <p id="page-error" class="error-text" hidden></p>
-
+        <div class="instruction-card">
+          <span class="instruction-number">2</span>
+          <p>Isi nama dan nomor HP. Simpan kode unik yang muncul satu kali.</p>
+        </div>
+        <div class="instruction-card">
+          <span class="instruction-number">3</span>
+          <p>Saat mengambil barang, pindai QR lagi dan masukkan kode unik.</p>
+        </div>
         <!-- Simulasi hanya ditampilkan saat URL memakai ?dev=1. -->
-        <details class="dev-tools">
+        <details class="dev-tools" hidden>
           <summary>Simulasi tampilan</summary>
           <div class="dev-buttons">
             <button data-sim="empty">Locker kosong</button>
@@ -72,9 +85,10 @@
 
     <!-- ===================== FORM SEWA (locker kosong) ===================== -->
     <section id="screen-rent-form" class="screen">
+      <p class="status-chip">Tersedia untuk disewa</p>
       <h2>Sewa Locker <span id="rent-locker-id"></span></h2>
       <p class="hint">Masukkan nama dan nomor HP kamu. Tidak perlu buat akun.</p>
-      <form id="form-rent">
+      <form id="form-rent" aria-describedby="rent-error">
         <label>
           Nama
           <input type="text" id="input-nama" required autocomplete="name" />
@@ -83,7 +97,7 @@
           Nomor HP
           <input type="tel" id="input-no-hp" required autocomplete="tel" placeholder="08xxxxxxxxxx" />
         </label>
-        <p id="rent-error" class="error-text" hidden></p>
+        <p id="rent-error" class="error-text" role="alert" hidden></p>
         <button type="submit" class="btn-primary">Buka Locker</button>
       </form>
       <button class="btn-link" data-action="back-to-home">Batal</button>
@@ -98,16 +112,17 @@
         <span id="unique-code-text"></span>
         <button id="btn-copy-code" class="btn-copy" type="button">Salin</button>
       </div>
-      <p id="copy-feedback" class="feedback-text" hidden>Tersalin!</p>
-      <button class="btn-primary" data-action="go-to-session">Lanjut</button>
+      <p id="copy-feedback" role="status" class="feedback-text" hidden>Tersalin!</p>
+      <button class="btn-primary" data-action="go-to-session">Kode sudah saya simpan</button>
     </section>
 
     <!-- ===================== SESI AKTIF (durasi berjalan) ===================== -->
     <section id="screen-session-active" class="screen">
       <h2>Locker <span id="session-locker-id"></span> sedang kamu sewa</h2>
       <div class="timer-box">
-        <span id="session-duration">00:00:00</span>
+        <span id="session-duration" role="timer">00:00:00</span>
       </div>
+      <p id="timer-note" role="status" class="hint" hidden></p>
       <p class="hint">Untuk mengambil barang, pindai QR pada locker dengan kamera ponsel, lalu masukkan kode unik.</p>
       <button class="btn-secondary" data-action="back-to-home">Kembali ke halaman awal</button>
     </section>
@@ -119,9 +134,11 @@
       <form id="form-access">
         <label>
           Kode Unik
-          <input type="text" id="input-access-code" required autocomplete="off" maxlength="8" style="text-transform:uppercase" />
+          <input type="text" id="input-access-code" required autocomplete="off" maxlength="8" autocapitalize="characters" spellcheck="false" aria-describedby="code-guide access-error" />
         </label>
-        <p id="access-error" class="error-text" hidden></p>
+        <p id="code-guide" class="hint">Gunakan 6–8 karakter dari kode saat mulai sewa. Jika lupa, hubungi petugas.</p>
+        <p id="access-error" class="error-text" role="alert" hidden></p>
+        <p id="access-restriction" class="notice" hidden></p>
         <div class="choice-buttons">
           <button type="submit" value="continue" id="access-continue" class="btn-primary">Buka dan lanjutkan sewa</button>
           <button type="submit" value="end" class="btn-secondary">Buka dan akhiri sewa</button>
@@ -134,7 +151,7 @@
     <section id="screen-session-ending" class="screen">
       <div class="icon-warning">…</div>
       <h2>Menunggu locker ditutup</h2>
-      <p id="ending-status" class="hint">Permintaan mengakhiri sewa diterima. Sewa akan selesai setelah pintu tertutup dan status locker diperbarui.</p>
+      <p id="ending-status" role="status" class="hint">Permintaan mengakhiri sewa diterima. Sewa akan selesai setelah pintu tertutup dan status locker diperbarui.</p>
       <button class="btn-secondary" data-action="back-to-home">Kembali</button>
     </section>
 

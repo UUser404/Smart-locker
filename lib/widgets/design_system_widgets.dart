@@ -286,6 +286,7 @@ class LockerSummaryCard extends StatelessWidget {
 
 class ControllerStatusCard extends StatelessWidget {
   const ControllerStatusCard({
+    this.onRefresh,
     required this.devices,
     required this.loading,
     required this.lockers,
@@ -294,6 +295,76 @@ class ControllerStatusCard extends StatelessWidget {
   });
 
   final List<ControllerStatus> devices;
+  final Future<void> Function()? onRefresh;
+
+  void _showOffline(BuildContext context, ControllerStatus device) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpace.s5),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(_deviceLabel(device), style: AppType.title),
+                  ),
+                  const CloseButton(),
+                ],
+              ),
+              Card(
+                color: AppColors.dangerTint,
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.wifi_off,
+                    color: AppColors.dangerText,
+                  ),
+                  title: const Text('Perangkat tidak terhubung'),
+                  subtitle: Text(
+                    '${device.controllerId} · ${device.lastSeenAt == null ? "Belum pernah tersambung" : "Terakhir aktif ${_lastSeenLabel(device.lastSeenAt)}"}',
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpace.s4),
+              const Text(
+                'Status pintu saat ini tidak diketahui. Perintah buka darurat memerlukan koneksi perangkat untuk dijalankan.',
+              ),
+              const SizedBox(height: AppSpace.s4),
+              const Text('Yang bisa dicek', style: AppType.bodyStrong),
+              const ListTile(
+                leading: Icon(Icons.power_outlined),
+                title: Text('Periksa daya perangkat.'),
+              ),
+              const ListTile(
+                leading: Icon(Icons.wifi),
+                title: Text('Periksa Wi-Fi di sekitar locker.'),
+              ),
+              const ListTile(
+                leading: Icon(Icons.support_agent),
+                title: Text(
+                  'Jika mendesak, hubungi petugas yang berwenang membuka locker secara manual.',
+                ),
+              ),
+              if (onRefresh != null)
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    onRefresh!();
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Cek status lagi'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   final bool loading;
   final List<Locker> lockers;
   final String? error;
@@ -340,35 +411,50 @@ class ControllerStatusCard extends StatelessWidget {
               )
             else
               ...devices.map(
-                (device) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpace.s1),
-                  child: Row(
-                    children: [
-                      Icon(
-                        device.online
-                            ? Icons.wifi_rounded
-                            : Icons.wifi_off_rounded,
-                        size: 18,
-                        color: device.online
-                            ? AppColors.successMain
-                            : AppColors.dangerMain,
+                (device) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpace.s1,
                       ),
-                      const SizedBox(width: AppSpace.s2),
-                      Expanded(
-                        child: Text(
-                          '${_deviceLabel(device)} · terakhir aktif '
-                          '${_lastSeenLabel(device.lastSeenAt).toLowerCase()}',
-                          style: AppType.caption,
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            device.online
+                                ? Icons.wifi_rounded
+                                : Icons.wifi_off_rounded,
+                            size: 18,
+                            color: device.online
+                                ? AppColors.successMain
+                                : AppColors.dangerMain,
+                          ),
+                          const SizedBox(width: AppSpace.s2),
+                          Expanded(
+                            child: Text(
+                              '${_deviceLabel(device)} · terakhir aktif '
+                              '${_lastSeenLabel(device.lastSeenAt).toLowerCase()}',
+                              style: AppType.caption,
+                            ),
+                          ),
+                          DesignStatusBadge(
+                            label: device.online
+                                ? 'Terhubung'
+                                : 'Tidak terhubung',
+                            style: device.online
+                                ? AppStatus.success
+                                : AppStatus.danger,
+                          ),
+                        ],
                       ),
-                      DesignStatusBadge(
-                        label: device.online ? 'Terhubung' : 'Tidak terhubung',
-                        style: device.online
-                            ? AppStatus.success
-                            : AppStatus.danger,
+                    ),
+                    if (!device.online)
+                      OutlinedButton.icon(
+                        onPressed: () => _showOffline(context, device),
+                        icon: const Icon(Icons.troubleshoot),
+                        label: Text('Periksa ${_deviceLabel(device)}'),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
           ],
