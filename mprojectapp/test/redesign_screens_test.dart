@@ -140,10 +140,14 @@ void main() {
   testWidgets('device status uses the locker name instead of a technical ID', (
     tester,
   ) async {
+    var refreshed = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ControllerStatusCard(
+            onRefresh: () async {
+              refreshed = true;
+            },
             devices: [
               ControllerStatus(
                 controllerId: 'esp32-01',
@@ -168,6 +172,12 @@ void main() {
     expect(find.textContaining('Locker 01 · terakhir aktif'), findsOneWidget);
     expect(find.text('TIDAK TERHUBUNG'), findsOneWidget);
     expect(find.textContaining('esp32-01'), findsNothing);
+    await tester.tap(find.text('Periksa Locker 01'));
+    await tester.pumpAndSettle();
+    expect(find.text('Yang bisa dicek'), findsOneWidget);
+    await tester.tap(find.text('Cek status lagi'));
+    await tester.pumpAndSettle();
+    expect(refreshed, isTrue);
   });
 
   testWidgets('admin summary counts emergency audit entries', (tester) async {
@@ -298,29 +308,36 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(),
-        home: AdminAuditScreen(
-          logs: [
-            AuditLogRecord(
-              eventId: 'event-1',
-              action: 'emergency_open',
-              lockerId: 'locker_01',
-              rentalId: 'R-001',
-              actorUsername: 'petugas-a',
-              actorName: 'Petugas A',
-              actorRole: 'petugas',
-              reason: 'Lupa kode',
-              endSession: false,
-              result: 'queued',
-              occurredAt: DateTime(2026, 12, 1, 10),
-            ),
-          ],
-          loading: false,
-          onRefresh: () async {},
+        home: Padding(
+          padding: const EdgeInsets.only(left: 240),
+          child: AdminAuditScreen(
+            logs: [
+              AuditLogRecord(
+                eventId: 'event-1',
+                action: 'emergency_open',
+                lockerId: 'locker_01',
+                rentalId: 'R-001',
+                actorUsername: 'petugas-a',
+                actorName: 'Petugas A',
+                actorRole: 'petugas',
+                reason: 'Lupa kode',
+                endSession: false,
+                result: 'queued',
+                occurredAt: DateTime(2026, 12, 1, 10),
+              ),
+            ],
+            loading: false,
+            onRefresh: () async {},
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Waktu'), findsWidgets);
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpAndSettle();
+    expect(find.text('Ekspor CSV'), findsOneWidget);
     expect(find.text('Waktu'), findsWidgets);
     expect(
       find.text('Status fisik solenoid tidak tersedia pada data audit ini.'),

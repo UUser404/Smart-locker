@@ -95,6 +95,7 @@ button, input { font: inherit; }
 }
 
 .app-header {
+  gap: var(--space-3);
   display: flex;
   min-height: var(--header-height);
   align-items: center;
@@ -311,16 +312,18 @@ form input:focus {
 }
 
 #unique-code-text {
+  user-select: all;
+  -webkit-user-select: all;
   overflow-wrap: anywhere;
   color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--font-code);
+  font-size: clamp(1.125rem, 6vw, var(--font-code));
   font-weight: 800;
   letter-spacing: 3px;
 }
 
 .btn-copy {
-  min-height: var(--space-10);
+  min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-field);
@@ -333,7 +336,7 @@ form input:focus {
 
 .feedback-text {
   margin: var(--space-2) 0;
-  color: var(--success);
+  color: var(--text-body);
   font-size: var(--font-xs);
   text-align: center;
 }
@@ -368,8 +371,8 @@ form input:focus {
   font-weight: 800;
 }
 
-.icon-success { background: var(--success-container); color: var(--success); }
-.icon-warning { background: var(--warning-container); color: var(--warning); }
+.icon-success { background: var(--success-container); color: #166534; }
+.icon-warning { background: var(--warning-container); color: #9a3412; }
 
 .error-text {
   margin: var(--space-3) 0;
@@ -448,4 +451,37 @@ form input:focus {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.screen h2 { overflow-wrap: anywhere; }
+.screen h2:focus { outline: none; }
+button:focus-visible, summary:focus-visible, form input:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+.instruction-card + .instruction-card { margin-top: var(--space-3); }
+.status-chip {
+  display: inline-flex;
+  background: var(--success-container);
+  color: #166534;
+  font-size: var(--font-xs);
+  font-weight: 700;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+}
+.notice {
+  padding: var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--warning-container);
+  color: #9a3412;
+  font-size: var(--font-sm);
+}
+#input-access-code { text-transform: uppercase; letter-spacing: .12em; }
+#session-duration { font-variant-numeric: tabular-nums; }
+#screen-checking progress { width: 100%; accent-color: var(--primary); }
+#access-continue:disabled { cursor: not-allowed; }
+@media (min-width: 600px) {
+  body { padding: 6vh var(--space-4); }
+  .app { min-height: auto; border: 1px solid var(--border); border-radius: var(--radius-hero); overflow: hidden; box-shadow: none; }
+  #app-main { padding: var(--space-8); }
 }

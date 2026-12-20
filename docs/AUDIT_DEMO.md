@@ -1,12 +1,14 @@
 # Audit demo Smart Locker | 18 Desember 2026
 
+**Hasil terbaru esp32_01, 19 Desember 2026.** Dari 10 siklus, 7 berhasil tanpa kendala dan 3 memerlukan restart ESP32. Target 10 siklus tanpa restart belum tercapai. Rincian ada di bagian akhir.
+
 **Keputusan sementara — tunda demo dengan barang berharga atau pengguna umum.** Latihan terawasi dapat dilakukan dengan loker kosong, akses pemulihan fisik yang sudah diuji, dan petugas di lokasi. Gunakan satu loker per ESP32. Ulangi pemeriksaan untuk setiap controller yang ikut demo.
 
 ## Bukti yang tersedia
 
 - GET / pada Render mengembalikan HTTP dengan JSON status ok. Handler ini mengirim jawaban statis. Akses Firestore, autentikasi perangkat, URL web yang dihasilkan WEB_BASE_URL, dan versi yang terpasang belum terbukti.
 - Firmware, web pelanggan di mprojectapp/web/public dan aplikasi petugas memakai alamat API Render yang sama. node --check lulus untuk script.js. Web memakai rute status, rent, access dan status sewa yang tersedia di backend-express.
-- Kedua build PlatformIO lulus dengan token dummy. Tes C++ lokal untuk logika waktu relay dan urutan sensor lulus. 15 tes widget Flutter lulus. 19 tes Node lulus dengan data simulasi, termasuk pengujian handler web dan rute sync. Belum ada pengujian fisik atau transaksi produksi.
+- Kedua build PlatformIO lulus dengan token dummy. Tes C++ lokal untuk logika waktu relay dan urutan sensor lulus. 15 tes widget Flutter lulus. 19 tes Node lulus dengan data simulasi, termasuk pengujian handler web dan rute sync. Hasil uji fisik berikutnya tercatat di bagian akhir dokumen.
 - Branch lokal main. Build development mengaktifkan TFT dan sensor. Build production juga mengaktifkan TFT di firmware/smart-locker/src/config.h. Setiap ESP32 memakai indeks lokal 0. Periksa pasangan controllerId dan lockerIndex di dashboard atau konfigurasi sebelum latihan.
 
 ## Perbaikan lokal setelah audit
@@ -37,7 +39,7 @@
 
 | Unit dan siklus | Durasi relay | QR setelah sewa | Scan ulang | QR setelah akhir | completed dan empty | Hasil |
 |---|---|---|---|---|---|---|
-| 01 / 1–10 | | | | | | Belum diuji |
+| 01 / 1–10 | Belum diukur | 2 kali QR hilang saat pintu ditutup | Belum dirinci | 1 kali rotasi tidak kembali | Belum dirinci | 7 berhasil, 3 perlu restart ESP32 |
 | 02 / 1–10 | | | | | | Belum diuji |
 
 Keputusan lanjut memerlukan hasil fisik yang konsisten, batas relay terverifikasi dan jalur pemulihan yang bisa digunakan petugas. Simpan bukti tanpa kode akses atau data pribadi.
@@ -50,4 +52,28 @@ Tidak ada log Relay ON, Relay OFF atau perubahan Door pada jendela tersebut. Has
 
 ## Verifikasi v3.3 pada COM4
 
-Upload esp32_01 berhasil dan hash terverifikasi. Dalam 90 detik pemantauan setelah flash, Serial mencatat 88 sync sukses dan 18 render QR selesai. Tidak ada log relay, perubahan pintu, atau reset TFT otomatis selama periode tersebut. Tes C++ lokal door_cycle dan rental_display lulus. Uji akhir sewa fisik masih terbuka. Pastikan satu reset ST7789 setelah konfirmasi empty, kemudian verifikasi dua rotasi QR dengan kamera tanpa reset tambahan.
+Upload esp32_01 berhasil dan hash terverifikasi. Dalam 90 detik pemantauan setelah flash, Serial mencatat 88 sync sukses dan 18 render QR selesai. Tidak ada log relay, perubahan pintu, atau reset TFT otomatis selama periode tersebut. Tes C++ lokal door_cycle dan rental_display lulus. Pada pemantauan siaga ini, akhir sewa belum diuji. Pastikan satu reset ST7789 setelah konfirmasi empty, kemudian verifikasi dua rotasi QR dengan kamera tanpa reset tambahan.
+
+## Uji fisik esp32_01 setelah penggantian relay, 19 Desember 2026
+
+Operator mengonfirmasi bahwa solenoid berfungsi dengan relay baru. Setelah sewa berakhir, TFT pulih otomatis dan QR kembali berotasi. Hasil ini berlaku untuk konfigurasi yang diuji dengan firmware v3.3. Penyebab gangguan TFT sebelumnya belum dapat dipastikan.
+
+Durasi pemulihan dan jumlah reset TFT tidak diukur dalam uji ini. Hasil pengujian berulang menyusul di bawah.
+
+## Hasil 10 siklus esp32_01, 19 Desember 2026
+
+| Hasil yang dilaporkan operator | Siklus | Persentase dari 10 percobaan |
+|---|---:|---:|
+| Berhasil tanpa kendala | 7 | 70% |
+| QR hilang ketika pintu ditutup saat sewa masih aktif | 2 | 20% |
+| QR tidak kembali berotasi setelah akhir sewa | 1 | 10% |
+
+Ketiga kegagalan memerlukan restart ESP32. Urutan kejadian dan log tiap kegagalan belum tersedia. Persentase ini hanya menggambarkan sepuluh percobaan tersebut.
+
+Pada v3.3, QR yang tetap sama selama sewa adalah perilaku normal. QR yang menghilang adalah kegagalan. Penutupan biasa memicu gambar ulang tanpa reset ST7789. Reset otomatis memerlukan URL baru dan konfirmasi empty. Belum diketahui apakah reset otomatis berjalan pada percobaan akhir sewa yang gagal.
+
+### Uji pembeda berikutnya
+
+1. Rekam Serial Monitor sejak sebelum unlock. Catat urutan Relay OFF, TERTUTUP, Sync, URL baru, Backend: empty, Reset ST7789 dan QR selesai digambar. Catat juga hal yang terlihat pada layar.
+2. Bandingkan penutupan ketika relay masih aktif dengan penutupan setelah log Relay OFF otomatis. Catat apakah layar terganggu saat relay mati atau baru saat switch berubah.
+3. Saat gagal, simpan log sebelum restart. Jika sync masih berjalan, kirim TFT_RESET sekali dengan akhir baris LF melalui monitor yang sudah terbuka. Catat apakah gambar pulih dan dapat dipindai. Jangan sertakan token atau kode sewa dalam laporan.

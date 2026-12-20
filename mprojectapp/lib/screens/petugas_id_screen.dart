@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/session.dart';
 import '../services/fcm_service.dart';
 import 'dashboard_screen.dart';
 
@@ -7,7 +8,13 @@ import 'dashboard_screen.dart';
 class PetugasIdScreen extends StatefulWidget {
   final FcmService fcmService;
 
-  const PetugasIdScreen({super.key, required this.fcmService});
+  final AuthSession session;
+
+  const PetugasIdScreen({
+    super.key,
+    required this.fcmService,
+    required this.session,
+  });
 
   @override
   State<PetugasIdScreen> createState() => _PetugasIdScreenState();
@@ -35,7 +42,10 @@ class _PetugasIdScreenState extends State<PetugasIdScreen> {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => DashboardScreen(fcmService: widget.fcmService),
+          builder: (_) => DashboardScreen(
+            fcmService: widget.fcmService,
+            session: widget.session,
+          ),
         ),
       );
     } catch (e) {

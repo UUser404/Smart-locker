@@ -206,7 +206,9 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
             constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isExpanded = constraints.maxWidth >= 900;
+                final isExpanded =
+                    screenClassOf(MediaQuery.sizeOf(context).width) ==
+                    ScreenClass.expanded;
                 return ListView(
                   padding: const EdgeInsets.all(AppSpace.s4),
                   children: [

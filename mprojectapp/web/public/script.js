@@ -24,11 +24,41 @@ const state = {
 // === SCREEN NAVIGATION ===
 function showScreen(id) {
   document.querySelectorAll(".screen").forEach((el) => el.classList.remove("active"));
-  document.getElementById(id).classList.add("active");
+  const screen = document.getElementById(id);
+  screen.classList.add("active");
+  const heading = screen.querySelector("h2");
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+  if (id === "screen-session-active") {
+    const timer = document.getElementById("session-duration");
+    timer.textContent = "—";
+    const note = document.getElementById("timer-note");
+    note.hidden = !!state.rentalId;
+    note.textContent = "Durasi belum tersedia di perangkat ini.";
+  }
+}
+
+function setBusy(form, busy) {
+  if (busy) form.dataset.busy = "1";
+  else delete form.dataset.busy;
+  form.setAttribute("aria-busy", String(busy));
+  form.closest(".screen").querySelectorAll("button, input").forEach((control) => {
+    if (busy && !control.disabled) {
+      control.dataset.pending = "1";
+      control.disabled = true;
+    } else if (!busy && control.dataset.pending) {
+      delete control.dataset.pending;
+      control.disabled = false;
+    }
+  });
 }
 
 function backToHome() {
   stopSessionTimer();
+  document.getElementById("form-rent").reset();
+  document.getElementById("form-access").reset();
+  document.querySelectorAll(".error-text").forEach((el) => el.hidden = true);
   state.lockerId = null;
   state.lockerStatus = null;
   state.token = null;
@@ -160,6 +190,7 @@ function customerErrorMessage(data, status, fallback) {
 async function validateAndFetchStatus(lockerId, token) {
   state.lockerId = lockerId;
   state.token = token;
+  showScreen("screen-checking");
 
   try {
     const res = await fetchWithTimeout(
@@ -203,6 +234,11 @@ async function validateAndFetchStatus(lockerId, token) {
       state.operatingHours?.mode === "closed";
     document.getElementById("access-continue").disabled =
       outsideHours || data.status === "needs_attention";
+    const restriction = document.getElementById("access-restriction");
+    restriction.hidden = !document.getElementById("access-continue").disabled;
+    restriction.textContent = outsideHours
+      ? "Di luar jam operasional, kamu hanya bisa mengambil barang dan mengakhiri sewa."
+      : "Sewa tidak bisa dilanjutkan selama locker perlu diperiksa.";
     const canEndActiveRental =
       state.operatingHours?.can_end_active_rental === true;
 
@@ -231,7 +267,7 @@ async function validateAndFetchStatus(lockerId, token) {
         hour: "2-digit",
         minute: "2-digit",
         timeZone: "Asia/Jakarta",
-      });
+      }) + " WIB";
     }
 
     function showOutsideHours(canEndActiveRental) {
@@ -253,6 +289,7 @@ async function validateAndFetchStatus(lockerId, token) {
 // ============================================================
 document.getElementById("form-rent").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (e.target.dataset.busy) return;
   const nama = document.getElementById("input-nama").value.trim();
   const noHp = document.getElementById("input-no-hp").value.trim();
   const errorEl = document.getElementById("rent-error");
@@ -266,7 +303,7 @@ document.getElementById("form-rent").addEventListener("submit", async (e) => {
     return;
   }
 
-  submitBtn.disabled = true;
+  setBusy(e.target, true);
   submitBtn.textContent = "Memproses...";
 
   try {
@@ -323,22 +360,22 @@ document.getElementById("form-rent").addEventListener("submit", async (e) => {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
   } finally {
-    submitBtn.disabled = false;
+    setBusy(e.target, false);
     submitBtn.textContent = "Buka Locker";
   }
 });
 
 // === Copy code button ===
-document.getElementById("btn-copy-code").addEventListener("click", () => {
+document.getElementById("btn-copy-code").addEventListener("click", async () => {
   if (!state.uniqueCode) return;
-  navigator.clipboard.writeText(state.uniqueCode).then(() => {
-    const feedback = document.getElementById("copy-feedback");
-    feedback.hidden = false;
-    setTimeout(() => (feedback.hidden = true), 2000);
-  }).catch(() => {
-    // Fallback kalau clipboard tidak tersedia (mis. HTTP non-HTTPS)
-    alert("Kode unik: " + state.uniqueCode);
-  });
+  const feedback = document.getElementById("copy-feedback");
+  try {
+    await navigator.clipboard.writeText(state.uniqueCode);
+    feedback.textContent = "Kode tersalin. Simpan di tempat yang aman.";
+  } catch {
+    feedback.textContent = "Tidak bisa menyalin otomatis. Tekan lama atau pilih kode, lalu salin secara manual.";
+  }
+  feedback.hidden = false;
 });
 
 // ============================================================
@@ -363,8 +400,7 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
     return;
   }
 
-  form.dataset.busy = "1";
-  submitBtn.disabled = true;
+  setBusy(form, true);
   submitBtn.textContent = "Memeriksa...";
 
   try {
@@ -414,8 +450,7 @@ document.getElementById("form-access").addEventListener("submit", async (e) => {
     errorEl.hidden = false;
     return;
   } finally {
-    delete form.dataset.busy;
-    submitBtn.disabled = false;
+    setBusy(form, false);
     submitBtn.textContent = originalLabel;
   }
 
@@ -504,6 +539,7 @@ async function pollRentalStatus() {
       return;
     }
 
+    document.getElementById("timer-note").hidden = true;
     // Update tampilan durasi
     document.getElementById("session-duration").textContent =
       formatDuration(data.elapsed_seconds);
@@ -514,7 +550,9 @@ async function pollRentalStatus() {
       return;
     }
 
-    // Kalau polling gagal, fallback ke client-side timer
+    const note = document.getElementById("timer-note");
+    note.hidden = false;
+    note.textContent = "Durasi sementara berdasarkan waktu ponsel. Menunggu koneksi server.";
     updateSessionDuration();
   }
 }
@@ -540,6 +578,9 @@ document.querySelectorAll('[data-action="back-to-home"]').forEach((btn) => {
   btn.addEventListener("click", backToHome);
 });
 document.querySelector('[data-action="go-to-session"]').addEventListener("click", () => {
+  state.uniqueCode = null;
+  document.getElementById("unique-code-text").textContent = "";
+  document.getElementById("copy-feedback").hidden = true;
   document.getElementById("session-locker-id").textContent = state.lockerId;
   showScreen("screen-session-active");
   startSessionTimer();
@@ -580,6 +621,8 @@ if (new URLSearchParams(location.search).get("dev") === "1") {
       state.lockerStatus = sim === "needs_attention" ? "needs_attention" :
         sim === "occupied" ? "occupied" : "empty";
 
+      document.getElementById("access-continue").disabled = sim === "needs_attention";
+      document.getElementById("access-restriction").hidden = true;
       if (sim === "empty") showScreen("screen-rent-form");
       else if (sim === "occupied") showScreen("screen-access-code");
       else if (sim === "needs_attention") showScreen("screen-needs-attention");

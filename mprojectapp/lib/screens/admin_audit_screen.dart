@@ -67,7 +67,10 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 1024) return _buildWebPage();
+          if (screenClassOf(MediaQuery.sizeOf(context).width) ==
+              ScreenClass.expanded) {
+            return _buildWebPage();
+          }
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: AppSize.contentMax),
@@ -156,7 +159,9 @@ class _AdminAuditScreenState extends State<AdminAuditScreen> {
                         Expanded(child: _buildLogTable(visible, selected)),
                         const SizedBox(width: AppSpace.s3),
                         SizedBox(
-                          width: 360,
+                          width: MediaQuery.sizeOf(context).width >= 1366
+                              ? 416
+                              : 320,
                           child: _AuditDetailPanel(log: selected),
                         ),
                       ],

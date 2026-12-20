@@ -165,12 +165,40 @@ Wiring per controller:
 `GPIO 25` → `IN1` dan `GPIO 34` untuk sensor; bukan `IN2`/GPIO 26 pada board
 pertama.
 
-**Flyback diode (wajib):**
+#### Dioda flyback pada solenoid 12 V DC
 
-- Pasang satu diode paralel langsung pada terminal solenoid.
-- Cathode (sisi bergaris) → Solenoid `+`; anode (sisi tanpa garis) →
-  Solenoid `−`.
-- Fungsi: redam lonjakan tegangan saat solenoid mati
+> **Rancangan per 20 Desember 2026.** Dioda belum terpasang pada unit uji.
+> Pertahankan relay dan firmware v3.3 selama pengujian pembanding.
+> Lakukan uji tanpa beban dahulu. Tunda uji berbeban sampai proteksi terpasang.
+
+Saat kontak relay membuka, arus kumparan solenoid dapat menimbulkan lonjakan
+tegangan (*back-EMF*). Dioda menyediakan jalur bagi arus tersebut untuk mereda.
+Gangguan ini mungkin berkaitan dengan TFT yang macet saat pintu ditutup.
+Penyebabnya masih perlu diuji.
+
+Gunakan **satu 1N4007 per solenoid** untuk rancangan 12 V DC dengan asumsi arus
+0,6 A per unit. Periksa arus aktual dan proteksi bawaan pada spesifikasi solenoid
+sebelum memasang. IRF520 yang tersedia tetap disisihkan. Komponen ini adalah
+MOSFET dan tidak menggantikan dioda paralel pada rangkaian relay ini.
+
+```text
+Adaptor +12 V DC ---- COM relay
+                      NO relay ----+---- (+) solenoid (-) ----+---- GND adaptor
+                                   |                          |
+                                   +---- K [ 1N4007 ] A ------+
+                                         ^
+                                    sisi bergaris
+```
+
+1. Matikan semua sumber daya sebelum mengubah kabel. Biarkan NC kosong.
+2. Pasang dioda **paralel sedekat mungkin dengan terminal solenoid**.
+   Sambungkan katoda K (bergaris) ke positif solenoid pada jalur NO.
+   Sambungkan anoda A (tanpa garis) ke negatif solenoid pada jalur GND.
+3. Periksa polaritas dan isolasi sambungan sebelum menyalakan daya.
+   **Dioda terbalik dapat menyebabkan hubungan pendek saat relay aktif.**
+
+Lihat [contoh pemasangan dioda pada solenoid DC dari Adafruit](https://learn.adafruit.com/circuitpython-ble-remote-control-on-off/wiring-the-solenoid)
+dan [datasheet IRF520 dari Vishay](https://www.vishay.com/docs/91017/irf520.pdf).
 
 **Logika relay dan solenoid fail-secure:**
 
@@ -429,6 +457,36 @@ datasheet modul; pastikan OUT tidak pernah melebihi 3.3V.
 | Build gagal `pins_arduino.h` hilang       | Paket framework Arduino-ESP32 rusak            | Hapus & unduh ulang paket di `.platformio\packages` |
 | ESP32 reset terus                         | Brownout (arus kurang)                         | Cek buck output ≥2A                                 |
 | WiFi tidak connect                        | ESP32 tidak dapat IP                           | Cek kabel antena di board                           |
+
+#### Uji pembanding gangguan TFT saat relay mati
+
+Pada [audit 10 siklus sebelumnya](../AUDIT_DEMO.md), 7 siklus berhasil,
+2 kali QR hilang saat pintu ditutup selama sewa, dan 1 kali QR gagal kembali
+berotasi setelah akhir sewa. Ketiga gangguan memerlukan restart ESP32.
+
+Gunakan loker kosong, unit yang sama, firmware v3.3 dan urutan sewa yang sama.
+Ikuti langkah uji pemulihan QR di bawah untuk setiap siklus.
+
+1. **Tanpa beban.** Matikan daya, putuskan jalur 12 V ke solenoid dan isolasi
+   ujung kabel. Nyalakan kembali ESP32, TFT dan modul relay dengan suplai
+   yang sesuai. Simulasikan pintu memakai limit switch. Uji 10 siklus.
+2. **Dengan beban dan dioda.** Matikan daya, pasang 1N4007 sesuai bagian 3b,
+   periksa polaritas, lalu sambungkan kembali solenoid. Pastikan kunci
+   tetap terkunci saat standby. Hentikan uji bila solenoid terus tertarik.
+   Ulangi 10 siklus.
+3. Catat waktu gangguan relatif terhadap `Relay OFF`, `TERTUTUP` dan
+   penggambaran QR. Simpan log sebelum mencoba `TFT_RESET` atau restart.
+
+| Kondisi | Sukses / 10 | QR hilang saat sewa | Rotasi gagal setelah akhir sewa | Perlu restart |
+|---|---|---|---|---|
+| Uji awal tanpa dioda, berbeban | 7 | 2 | 1 | 3 |
+| Tanpa beban | Belum diuji | | | |
+| Berbeban dengan dioda | Belum diuji | | | |
+
+Jika gangguan juga muncul tanpa solenoid, periksa suplai TFT, jalur SPI,
+kabel RES dan log firmware. Jika hanya muncul dengan beban, prioritaskan
+pemeriksaan suplai dan jalur arus solenoid. Hasil ini membantu mempersempit
+penyebab. Jangan melepas dioda untuk mengulang uji awal berbeban.
 
 #### Uji pemulihan QR pada kedua tahap sewa
 

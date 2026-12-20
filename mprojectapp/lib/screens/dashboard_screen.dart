@@ -620,6 +620,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             padding: const EdgeInsets.all(AppSpace.s4),
             children: [
               ControllerStatusCard(
+                onRefresh: _loadLockers,
                 devices: _deviceStatuses,
                 loading: _loading,
                 lockers: _lockers,

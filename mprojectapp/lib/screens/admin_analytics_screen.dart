@@ -168,6 +168,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
 
     return [
       ControllerStatusCard(
+        onRefresh: onRefresh,
         devices: deviceStatuses,
         loading: loading,
         lockers: lockers,
@@ -233,6 +234,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
 
     return [
       ControllerStatusCard(
+        onRefresh: onRefresh,
         devices: deviceStatuses,
         loading: loading,
         lockers: lockers,
@@ -385,6 +387,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
   List<Widget> _lockerPage(BuildContext context) {
     return [
       ControllerStatusCard(
+        onRefresh: onRefresh,
         devices: deviceStatuses,
         loading: loading,
         lockers: lockers,
