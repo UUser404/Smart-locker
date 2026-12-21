@@ -284,6 +284,25 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   }
 
   Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text('Yakin keluar?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     await _authService.logout();
     if (!mounted) return;
     final loginApi = ApiService();
@@ -323,6 +342,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   }
 
   Widget _buildSummary({required bool web}) => AdminAnalyticsScreen(
+    userName: widget.session.nama,
     stats: _stats,
     rentals: _rentals,
     lockers: _lockers,
@@ -344,6 +364,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen>
   );
 
   Widget _buildLockerPage() => AdminAnalyticsScreen(
+    userName: widget.session.nama,
     stats: _stats,
     rentals: _rentals,
     lockers: _lockers,
@@ -544,7 +565,7 @@ class _AdminWebTopbar extends StatelessWidget {
             children: [
               Text(name, style: AppType.bodyStrong),
               Text(
-                'Administrator',
+                'Admin',
                 style: AppType.micro.copyWith(
                   color: AppColors.neutralTextMuted,
                 ),
@@ -705,7 +726,7 @@ class _AdminAccountPage extends StatelessWidget {
                 ),
               ),
               title: Text(session.nama),
-              subtitle: const Text('Administrator'),
+              subtitle: const Text('Admin'),
             ),
           ),
           if (showSettingsNotice)

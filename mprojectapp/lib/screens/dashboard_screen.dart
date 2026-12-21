@@ -318,6 +318,25 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text('Yakin keluar?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     await widget.fcmService.unregister();
     await _authService.logout();
     if (!mounted) return;
@@ -497,7 +516,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           style: AppType.title,
         ),
         Text(
-          _selectedTab == 0 ? 'Petugas · ${widget.session.nama}' : 'Petugas',
+          'Petugas · ${widget.session.nama}',
           style: AppType.caption.copyWith(color: AppColors.neutralTextMuted),
         ),
       ],

@@ -10,6 +10,7 @@ import '../widgets/design_system_widgets.dart';
 
 class AdminAnalyticsScreen extends StatelessWidget {
   const AdminAnalyticsScreen({
+    this.userName,
     required this.stats,
     required this.rentals,
     required this.lockers,
@@ -26,6 +27,7 @@ class AdminAnalyticsScreen extends StatelessWidget {
     super.key,
   });
 
+  final String? userName;
   final RentalStats? stats;
   final List<RentalRecord> rentals;
   final List<Locker> lockers;
@@ -81,7 +83,9 @@ class AdminAnalyticsScreen extends StatelessWidget {
           children: [
             Text(title, style: AppType.title),
             Text(
-              'Admin · ${lockers.length} locker',
+              userName == null || userName!.isEmpty
+                  ? 'Admin · ${lockers.length} locker'
+                  : 'Admin · $userName',
               style: AppType.caption.copyWith(
                 color: AppColors.neutralTextMuted,
               ),
