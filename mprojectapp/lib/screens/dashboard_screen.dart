@@ -213,11 +213,6 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   /// Tutup snackbar milik satu locker dengan aman.
-  ///
-  /// `ScaffoldFeatureController.close()` melempar `Bad state: No element`
-  /// (assert `_snackBars.first`) kalau snackbar itu sudah hilang sendiri
-  /// karena duration habis — dan duration kita cuma 5 detik, sedangkan
-  /// reminder datang tiap 60 detik.
   void _closeLockerSnackBar(String lockerId) {
     final controller = _activeSnackbars.remove(lockerId);
     if (controller == null) return;
@@ -243,11 +238,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Future<void> _resolveLocker(Locker locker) async {
+  Future<bool> _confirmControlAction(Locker locker) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Selesaikan Locker?'),
+        title: const Text('Yakin?'),
         content: Text(
           'Pastikan kamu sudah mengecek dan menutup fisik ${locker.lockerId} '
           'sebelum menandainya kosong kembali.',
@@ -264,8 +260,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         ],
       ),
     );
+    return confirmed ?? false;
+  }
 
-    if (confirmed != true) return;
+  Future<void> _resolveLocker(Locker locker) async {
+    final confirmed = await _confirmControlAction(locker);
+    if (!confirmed || !mounted) return;
 
     try {
       await _api.resolveLocker(locker.lockerId);
