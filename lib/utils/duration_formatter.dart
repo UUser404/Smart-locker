@@ -50,3 +50,13 @@ String formatDuration(Duration d) {
   // < 1 menit → detik
   return '${d.inSeconds}s';
 }
+
+String formatLastSeen(DateTime? value, {DateTime? now}) {
+  if (value == null) return 'Belum pernah tersambung';
+  final elapsed = (now ?? DateTime.now()).difference(value);
+  if (elapsed.inSeconds < 5) return 'Baru saja';
+  if (elapsed.inMinutes < 1) return '${elapsed.inSeconds} detik lalu';
+  if (elapsed.inHours < 1) return '${elapsed.inMinutes} menit lalu';
+  if (elapsed.inDays < 1) return '${elapsed.inHours} jam lalu';
+  return '${elapsed.inDays} hari lalu';
+}

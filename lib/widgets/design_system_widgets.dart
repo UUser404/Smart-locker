@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/controller_status.dart';
 import '../models/locker.dart';
 import '../theme/app_theme.dart';
+import '../utils/duration_formatter.dart';
 import '../theme/app_tokens.dart';
 
 StatusStyle lockerStatusStyle(LockerStatus status) => switch (status) {
@@ -325,7 +326,7 @@ class ControllerStatusCard extends StatelessWidget {
                   ),
                   title: const Text('Perangkat tidak terhubung'),
                   subtitle: Text(
-                    '${device.controllerId} · ${device.lastSeenAt == null ? "Belum pernah tersambung" : "Terakhir aktif ${_lastSeenLabel(device.lastSeenAt)}"}',
+                    '${device.controllerId} · ${device.lastSeenAt == null ? "Belum pernah tersambung" : "Terakhir aktif ${formatLastSeen(device.lastSeenAt)}"}',
                   ),
                 ),
               ),
@@ -376,15 +377,6 @@ class ControllerStatusCard extends StatelessWidget {
     return 'ID perangkat: ${device.controllerId}';
   }
 
-  String _lastSeenLabel(DateTime? lastSeenAt) {
-    if (lastSeenAt == null) return 'Belum pernah tersambung';
-    final seconds = DateTime.now().difference(lastSeenAt).inSeconds;
-    if (seconds < 5) return 'Baru saja';
-    if (seconds < 60) return '$seconds detik lalu';
-    final minutes = (seconds / 60).floor();
-    return '$minutes menit lalu';
-  }
-
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -433,7 +425,7 @@ class ControllerStatusCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               '${_deviceLabel(device)} · terakhir aktif '
-                              '${_lastSeenLabel(device.lastSeenAt).toLowerCase()}',
+                              '${formatLastSeen(device.lastSeenAt).toLowerCase()}',
                               style: AppType.caption,
                             ),
                           ),

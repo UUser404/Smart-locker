@@ -33,6 +33,7 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
   bool _todayOnly = true;
   static const _pageSize = 8;
   int _page = 0;
+  bool _oldestFirst = false;
 
   @override
   void dispose() {
@@ -70,7 +71,11 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           rental.noHp.toLowerCase().contains(query) ||
           rental.rentalId.toLowerCase().contains(query);
       return matchesStatus && matchesLocker && matchesToday && matchesQuery;
-    }).toList();
+    }).toList()..sort(
+      (a, b) => _oldestFirst
+          ? a.startedAt.compareTo(b.startedAt)
+          : b.startedAt.compareTo(a.startedAt),
+    );
   }
 
   bool _isSameDate(DateTime first, DateTime second) =>
@@ -243,135 +248,148 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
   }
 
   Widget _buildFilters(bool isExpanded) {
-    final searchField = SizedBox(
-      width: 320,
-      child: TextField(
-        controller: _searchController,
-        onChanged: (_) => setState(() => _page = 0),
-        decoration: const InputDecoration(
-          hintText: 'Cari nama, nomor, atau ID sesi',
-          prefixIcon: Icon(Icons.search),
-        ),
+    const gap = AppSpace.s2;
+    const padding = EdgeInsets.symmetric(horizontal: 10);
+    const decoration = InputDecoration(contentPadding: padding, isDense: true);
+    final buttonStyle = OutlinedButton.styleFrom(
+      minimumSize: Size.zero,
+      padding: padding,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
       ),
     );
-    final todayChip = FilterChip(
-      label: const Text('Hari ini'),
-      selected: _todayOnly,
-      onSelected: (value) => setState(() {
-        _todayOnly = value;
-        _page = 0;
-      }),
-    );
-    final lockerDropdown = SizedBox(
-      width: isExpanded ? 180 : 160,
-      child: DropdownButtonFormField<String>(
-        key: ValueKey(_effectiveLockerFilter),
-        initialValue: _effectiveLockerFilter,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: AppSpace.s3,
-            vertical: AppSpace.s2,
-          ),
-        ),
-        items: _lockerOptions
-            .map(
-              (locker) => DropdownMenuItem(
-                value: locker,
-                child: Text(locker, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(),
-        onChanged: (value) {
-          if (value != null) {
-            setState(() {
-              _lockerFilter = value;
-              _page = 0;
-            });
-          }
-        },
+    final searchField = TextField(
+      controller: _searchController,
+      onChanged: (_) => setState(() => _page = 0),
+      decoration: const InputDecoration(
+        contentPadding: padding,
+        hintText: 'Cari nama, nomor, atau ID sesi',
+        prefixIcon: Icon(Icons.search),
       ),
     );
-    final statusDropdown = SizedBox(
-      width: isExpanded ? 180 : 160,
-      child: DropdownButtonFormField<_RentalStatusFilter>(
-        initialValue: _statusFilter,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: AppSpace.s3,
-            vertical: AppSpace.s2,
-          ),
-        ),
-        items: const [
-          DropdownMenuItem(
-            value: _RentalStatusFilter.all,
-            child: Text('Semua status'),
-          ),
-          DropdownMenuItem(
-            value: _RentalStatusFilter.active,
-            child: Text('Berjalan'),
-          ),
-          DropdownMenuItem(
-            value: _RentalStatusFilter.completed,
-            child: Text('Selesai'),
-          ),
-        ],
-        onChanged: (value) {
-          if (value != null) {
-            setState(() {
-              _statusFilter = value;
-              _page = 0;
-            });
-          }
-        },
+    final todayButton = Semantics(
+      toggled: _todayOnly,
+      child: OutlinedButton.icon(
+        style: _todayOnly
+            ? buttonStyle.copyWith(
+                backgroundColor: WidgetStatePropertyAll(
+                  Theme.of(context).colorScheme.primaryContainer,
+                ),
+                foregroundColor: WidgetStatePropertyAll(
+                  Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              )
+            : buttonStyle,
+        icon: Icon(_todayOnly ? Icons.check : Icons.today_outlined, size: 18),
+        label: const Text('Hari ini'),
+        onPressed: () => setState(() {
+          _todayOnly = !_todayOnly;
+          _page = 0;
+        }),
       ),
     );
-    final copyButton = OutlinedButton.icon(
+    final lockerDropdown = DropdownButtonFormField<String>(
+      key: ValueKey(_effectiveLockerFilter),
+      initialValue: _effectiveLockerFilter,
+      isExpanded: true,
+      decoration: decoration,
+      style: Theme.of(context).textTheme.bodyMedium,
+      items: _lockerOptions
+          .map(
+            (locker) => DropdownMenuItem(
+              value: locker,
+              child: Text(locker, overflow: TextOverflow.ellipsis),
+            ),
+          )
+          .toList(),
+      onChanged: (value) {
+        if (value != null) {
+          setState(() {
+            _lockerFilter = value;
+            _page = 0;
+          });
+        }
+      },
+    );
+    final statusDropdown = DropdownButtonFormField<_RentalStatusFilter>(
+      initialValue: _statusFilter,
+      isExpanded: true,
+      decoration: decoration,
+      style: Theme.of(context).textTheme.bodyMedium,
+      items: const [
+        DropdownMenuItem(
+          value: _RentalStatusFilter.all,
+          child: Text('Semua status'),
+        ),
+        DropdownMenuItem(
+          value: _RentalStatusFilter.active,
+          child: Text('Berjalan'),
+        ),
+        DropdownMenuItem(
+          value: _RentalStatusFilter.completed,
+          child: Text('Selesai'),
+        ),
+      ],
+      onChanged: (value) {
+        if (value != null) {
+          setState(() {
+            _statusFilter = value;
+            _page = 0;
+          });
+        }
+      },
+    );
+    final exportButton = OutlinedButton.icon(
+      style: buttonStyle,
       onPressed: _exportCsv,
-      icon: const Icon(Icons.download_outlined),
+      icon: const Icon(Icons.download_outlined, size: 18),
       label: const Text('Ekspor CSV'),
     );
 
-    if (isExpanded) {
-      return Wrap(
-        spacing: AppSpace.s2,
-        runSpacing: AppSpace.s2,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          searchField,
-          todayChip,
-          lockerDropdown,
-          statusDropdown,
-          copyButton,
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: double.infinity,
-          child: TextField(
-            controller: _searchController,
-            onChanged: (_) => setState(() => _page = 0),
-            decoration: const InputDecoration(
-              hintText: 'Cari nama, nomor, atau ID sesi',
-              prefixIcon: Icon(Icons.search),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpace.s2),
-        Wrap(
-          spacing: AppSpace.s2,
-          runSpacing: AppSpace.s2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [todayChip, lockerDropdown, statusDropdown, copyButton],
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final paired = width >= 292 * scale;
+        final cell = paired ? (width - gap) / 2 : width;
+        final height = 48.0 * (scale < 1 ? 1 : scale);
+        Widget control(Widget child, double size) => SizedBox(
+          width: size.clamp(0.0, width).toDouble(),
+          height: height,
+          child: child,
+        );
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            control(searchField, isExpanded ? 320 : width),
+            control(lockerDropdown, isExpanded ? 180 * scale : cell),
+            control(statusDropdown, isExpanded ? 180 * scale : cell),
+            control(todayButton, isExpanded ? 144 * scale : cell),
+            if (!isExpanded)
+              control(
+                OutlinedButton.icon(
+                  style: buttonStyle,
+                  icon: Icon(
+                    _oldestFirst ? Icons.arrow_upward : Icons.arrow_downward,
+                    size: 18,
+                  ),
+                  label: Text(_oldestFirst ? 'Terlama' : 'Terbaru'),
+                  onPressed: () => _setOrder(!_oldestFirst),
+                ),
+                cell,
+              ),
+            control(exportButton, isExpanded ? 144 * scale : width),
+          ],
+        );
+      },
     );
   }
+
+  void _setOrder(bool oldestFirst) => setState(() {
+    _oldestFirst = oldestFirst;
+    _page = 0;
+  });
 
   Widget _buildPagination(int total, int pageCount, int page) {
     final first = page * _pageSize + 1;
@@ -468,15 +486,20 @@ class _AdminHistoryScreenState extends State<AdminHistoryScreen> {
           headingRowColor: const WidgetStatePropertyAll(
             AppColors.neutralSurfaceMuted,
           ),
-          columns: const [
-            DataColumn(label: Text('ID Sesi')),
-            DataColumn(label: Text('Locker')),
-            DataColumn(label: Text('Penyewa')),
-            DataColumn(label: Text('Telepon')),
-            DataColumn(label: Text('Mulai')),
-            DataColumn(label: Text('Selesai')),
-            DataColumn(label: Text('Durasi')),
-            DataColumn(label: Text('Status')),
+          sortColumnIndex: 4,
+          sortAscending: _oldestFirst,
+          columns: [
+            const DataColumn(label: Text('ID Sesi')),
+            const DataColumn(label: Text('Locker')),
+            const DataColumn(label: Text('Penyewa')),
+            const DataColumn(label: Text('Telepon')),
+            DataColumn(
+              label: const Text('Mulai'),
+              onSort: (_, ascending) => _setOrder(ascending),
+            ),
+            const DataColumn(label: Text('Selesai')),
+            const DataColumn(label: Text('Durasi')),
+            const DataColumn(label: Text('Status')),
           ],
           rows: rentals.map((rental) {
             final active = rental.endedAt == null;

@@ -8,6 +8,7 @@ import '../models/locker.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/duration_formatter.dart';
 import '../widgets/design_system_widgets.dart';
 
 class LockerDetailScreen extends StatelessWidget {
@@ -89,7 +90,7 @@ class LockerDetailScreen extends StatelessWidget {
                     label: 'Terakhir aktif',
                     value: deviceStatus?.lastSeenAt == null
                         ? 'Belum pernah tersambung'
-                        : _formatLastSeen(deviceStatus!.lastSeenAt!),
+                        : formatLastSeen(deviceStatus!.lastSeenAt!),
                   ),
                 ],
               ),
@@ -115,13 +116,6 @@ class LockerDetailScreen extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  String _formatLastSeen(DateTime value) {
-    final seconds = DateTime.now().difference(value).inSeconds;
-    if (seconds < 5) return 'baru saja';
-    if (seconds < 60) return '$seconds detik lalu';
-    return '${(seconds / 60).floor()} menit lalu';
   }
 }
 

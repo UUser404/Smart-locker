@@ -9,6 +9,7 @@ import 'package:mprojectapp/screens/admin_analytics_screen.dart';
 import 'package:mprojectapp/screens/admin_history_screen.dart';
 import 'package:mprojectapp/screens/petugas_locker_screens.dart';
 import 'package:mprojectapp/theme/app_theme.dart';
+import 'package:mprojectapp/utils/duration_formatter.dart';
 import 'package:mprojectapp/widgets/design_system_widgets.dart';
 
 void main() {
@@ -500,6 +501,49 @@ void main() {
     expect(find.textContaining('Sinta Rahma'), findsOneWidget);
   });
 
+  testWidgets('mobile history aligns controls and reverses cards', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminHistoryScreen(
+          rentals: List.generate(
+            2,
+            (i) => RentalRecord(
+              rentalId: 'R$i',
+              lockerId: 'locker_01',
+              nama: 'Nama',
+              noHp: '123',
+              startedAt: now.subtract(Duration(days: i)),
+            ),
+          ),
+          onRefresh: () async {},
+        ),
+      ),
+    );
+    await tester.tap(find.text('Hari ini'));
+    await tester.pumpAndSettle();
+    for (final field in find.byType(InputDecorator).evaluate()) {
+      expect(field.size!.height, 48);
+    }
+    expect(
+      tester.getTopLeft(find.text('#R0')).dy,
+      lessThan(tester.getTopLeft(find.text('#R1')).dy),
+    );
+    await tester.tap(find.text('Terbaru'));
+    await tester.pumpAndSettle();
+    expect(find.text('Terlama'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('#R1')).dy,
+      lessThan(tester.getTopLeft(find.text('#R0')).dy),
+    );
+  });
+
   testWidgets('rental history paginates eight rows at a time', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
@@ -532,6 +576,25 @@ void main() {
 
     expect(find.text('Menampilkan 9–9 dari 9 sesi'), findsOneWidget);
     expect(find.text('R-08'), findsOneWidget);
+    await tester.tap(find.text('Mulai'));
+    await tester.pumpAndSettle();
+    expect(find.text('R-08'), findsOneWidget);
+    expect(find.text('R-00'), findsNothing);
+    await tester.tap(find.text('Mulai'));
+    await tester.pumpAndSettle();
+    expect(find.text('R-00'), findsOneWidget);
+    expect(find.text('R-08'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  test('last seen uses the largest complete unit', () {
+    final now = DateTime.utc(2026, 1, 10);
+    String label(int seconds) =>
+        formatLastSeen(now.subtract(Duration(seconds: seconds)), now: now);
+    expect(label(59), '59 detik lalu');
+    expect(label(60), '1 menit lalu');
+    expect(label(3600), '1 jam lalu');
+    expect(label(86400), '1 hari lalu');
+    expect(label(432000), '5 hari lalu');
   });
 }

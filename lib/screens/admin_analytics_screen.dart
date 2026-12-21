@@ -6,6 +6,7 @@ import '../models/locker.dart';
 import '../models/rental_record.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../utils/duration_formatter.dart';
 import '../widgets/design_system_widgets.dart';
 
 class AdminAnalyticsScreen extends StatelessWidget {
@@ -630,7 +631,7 @@ class _LockerDetailsPanel extends StatelessWidget {
                       ? 'Perangkat belum ditautkan ke locker ini.'
                       : deviceStatus == null
                       ? 'Data koneksi belum tersedia. Muat ulang untuk mencoba lagi.'
-                      : 'Terakhir aktif · ${_formatLastSeen(deviceStatus!.lastSeenAt)}'
+                      : 'Terakhir aktif · ${formatLastSeen(deviceStatus!.lastSeenAt)}'
                             '\nID perangkat · ${locker.controllerId}',
                   trailing: locker.controllerId == null
                       ? null
@@ -673,15 +674,6 @@ class _LockerDetailsPanel extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  String _formatLastSeen(DateTime? value) {
-    if (value == null) return 'Belum pernah tersambung';
-    final difference = DateTime.now().difference(value);
-    if (difference.inSeconds < 5) return 'Baru saja';
-    if (difference.inMinutes < 1) return '${difference.inSeconds} detik lalu';
-    if (difference.inHours < 1) return '${difference.inMinutes} menit lalu';
-    return _formatDateTime(value);
   }
 
   String _formatDateTime(DateTime value) {
@@ -965,7 +957,7 @@ class _AdminWebLockerCard extends StatelessWidget {
                                 ? 'Perangkat belum ditautkan'
                                 : 'Status perangkat belum tersedia'
                           : '${deviceStatus!.online ? 'Perangkat terhubung' : 'Perangkat tidak terhubung'}'
-                                ' · ${_lastSeenLabel(deviceStatus!.lastSeenAt)}',
+                                ' · ${formatLastSeen(deviceStatus!.lastSeenAt)}',
                       style: AppType.micro.copyWith(
                         color: deviceStatus == null
                             ? AppColors.neutralTextMuted
@@ -994,14 +986,6 @@ class _AdminWebLockerCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _lastSeenLabel(DateTime? value) {
-    if (value == null) return 'belum pernah tersambung';
-    final seconds = DateTime.now().difference(value).inSeconds;
-    if (seconds < 5) return 'baru saja';
-    if (seconds < 60) return '$seconds dtk lalu';
-    return '${seconds ~/ 60} mnt lalu';
   }
 }
 
